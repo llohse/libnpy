@@ -224,14 +224,14 @@ TEST_CASE("Load _scalar_ single precision data", "[read]") {
 
   REQUIRE(d.shape.size() == 0);
   REQUIRE(d.data.size() == 1);
-  REQUIRE(d.data[0] == static_cast<float>(expect_scalar));
+  REQUIRE(d.data.front() == static_cast<float>(expect_scalar));
   REQUIRE(d.fortran_order == false);
 
   auto dt = npy::read_npy<float>("data/scalar_f4_t.npy");
 
   REQUIRE(dt.shape.size() == 0);
   REQUIRE(dt.data.size() == 1);
-  REQUIRE(dt.data[0] == static_cast<float>(expect_scalar));
+  REQUIRE(dt.data.front() == static_cast<float>(expect_scalar));
   REQUIRE(dt.fortran_order == false);
 }
 
@@ -297,7 +297,7 @@ TEST_CASE("Reject an unsuitable vector before writing", "[read_into]") {
   REQUIRE(dst == std::vector<float>(5, -1));
 }
 
-TEST_CASE("Report a truncated vector payload", "[read_into]") {
+TEST_CASE("Both readers report an incomplete payload", "[read]") {
   std::ostringstream out;
   npy::write_npy(out, npy::npy_data<float>{{1, 2}, {2}, false});
   auto bytes = out.str();
@@ -305,5 +305,36 @@ TEST_CASE("Report a truncated vector payload", "[read_into]") {
 
   std::istringstream in(bytes);
   std::vector<float> dst(2);
-  REQUIRE_THROWS_WITH(npy::read_npy_into(in, dst), "io error: incomplete npy payload");
+  SECTION("Existing vector") { REQUIRE_THROWS_WITH(npy::read_npy_into(in, dst), "io error: incomplete npy payload"); }
+  SECTION("Allocating reader") { REQUIRE_THROWS_WITH(npy::read_npy<float>(in), "io error: incomplete npy payload"); }
+}
+
+TEST_CASE("Header parsing validates fields before accessing them", "[read]") {
+  REQUIRE_THROWS_AS(npy::parse_header(""), std::runtime_error);
+  REQUIRE_THROWS_AS(npy::pyparse::parse_dict(" ", {"shape"}), std::runtime_error);
+  REQUIRE_THROWS_AS(npy::pyparse::parse_str(""), std::runtime_error);
+  REQUIRE_THROWS_AS(npy::pyparse::parse_tuple(""), std::runtime_error);
+  for (const std::string dimension : {"-1", "2x", "1.5"}) {
+    const auto header = "{'descr': '|u1', 'fortran_order': False, 'shape': (" + dimension + ",), }\n";
+    REQUIRE_THROWS_WITH(npy::parse_header(header), "invalid shape dimension");
+  }
+}
+
+TEST_CASE("Read complete version 1 and version 2 headers", "[read]") {
+  const std::string dict = "{'descr': '|u1', 'fortran_order': False, 'shape': (2,), }\n";
+  for (const char version : {char{1}, char{2}}) {
+    std::ostringstream prefix;
+    npy::write_magic(prefix, {version, 0});
+    prefix.put(static_cast<char>(dict.size()));
+    prefix.put(0);
+    if (version == 2) prefix.write("\0\0", 2);
+
+    std::istringstream complete(prefix.str() + dict);
+    REQUIRE(npy::read_header(complete) == dict);
+
+    std::istringstream short_length(prefix.str().substr(0, prefix.str().size() - 1));
+    REQUIRE_THROWS_WITH(npy::read_header(short_length), "io error: incomplete npy header length");
+    std::istringstream short_header(prefix.str() + dict.substr(0, dict.size() - 1));
+    REQUIRE_THROWS_WITH(npy::read_header(short_header), "io error: incomplete npy header");
+  }
 }

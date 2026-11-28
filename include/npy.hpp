@@ -138,7 +138,9 @@ const std::unordered_map<std::type_index, dtype_t> dtype_map = {
     {std::type_index(typeid(std::complex<long double>)), {host_endian_char, 'c', sizeof(std::complex<long double>)}}};
 
 // helpers
-inline bool is_digits(const std::string &str) { return std::all_of(str.begin(), str.end(), ::isdigit); }
+inline bool is_digits(const std::string &str) {
+  return !str.empty() && std::all_of(str.begin(), str.end(), [](char c) { return c >= '0' && c <= '9'; });
+}
 
 template <typename T, size_t N>
 inline bool in_array(T val, const std::array<T, N> &arr) {
@@ -165,9 +167,10 @@ inline dtype_t parse_descr(std::string typestring) {
   if (!is_digits(itemsize_s)) {
     throw std::runtime_error("invalid typestring (itemsize)");
   }
-  unsigned int itemsize = std::stoul(itemsize_s);
+  const auto itemsize = std::stoul(itemsize_s);
+  if (itemsize > std::numeric_limits<unsigned int>::max()) throw std::runtime_error("invalid typestring (itemsize)");
 
-  return {byteorder_c, kind_c, itemsize};
+  return {byteorder_c, kind_c, static_cast<unsigned int>(itemsize)};
 }
 
 namespace pyparse {
@@ -207,7 +210,7 @@ inline std::unordered_map<std::string, std::string> parse_dict(std::string in, c
   in = trim(in);
 
   // unwrap dictionary
-  if ((in.front() == '{') && (in.back() == '}'))
+  if (in.size() >= 2 && (in.front() == '{') && (in.back() == '}'))
     in = in.substr(1, in.length() - 2);
   else
     throw std::runtime_error("Not a Python dictionary.");
@@ -228,17 +231,18 @@ inline std::unordered_map<std::string, std::string> parse_dict(std::string in, c
 
   for (size_t i = 0; i < positions.size(); ++i) {
     std::string raw_value;
-    size_t begin{positions[i].first};
+    size_t begin{positions.at(i).first};
     size_t end{std::string::npos};
 
-    std::string key = positions[i].second;
+    std::string key = positions.at(i).second;
 
-    if (i + 1 < positions.size()) end = positions[i + 1].first;
+    if (i + 1 < positions.size()) end = positions.at(i + 1).first;
 
     raw_value = in.substr(begin, end - begin);
 
     raw_value = trim(raw_value);
 
+    if (raw_value.empty()) throw std::runtime_error("Missing dictionary entry.");
     if (raw_value.back() == ',') raw_value.pop_back();
 
     map[key] = get_value_from_map(raw_value);
@@ -261,7 +265,7 @@ inline bool parse_bool(const std::string &in) {
   Parses the string representation of a Python str
   */
 inline std::string parse_str(const std::string &in) {
-  if ((in.front() == '\'') && (in.back() == '\'')) return in.substr(1, in.length() - 2);
+  if (in.size() >= 2 && (in.front() == '\'') && (in.back() == '\'')) return in.substr(1, in.length() - 2);
 
   throw std::runtime_error("Invalid python string.");
 }
@@ -275,12 +279,12 @@ inline std::vector<std::string> parse_tuple(std::string in) {
 
   in = trim(in);
 
-  if ((in.front() == '(') && (in.back() == ')'))
+  if (in.size() >= 2 && (in.front() == '(') && (in.back() == ')'))
     in = in.substr(1, in.length() - 2);
   else
     throw std::runtime_error("Invalid Python tuple.");
 
-  std::istringstream iss(in);
+  std::istringstream iss(trim(in));
 
   for (std::string token; std::getline(iss, token, seperator);) {
     v.push_back(token);
@@ -345,7 +349,7 @@ inline header_t parse_header(std::string header) {
    */
 
   // remove trailing newline
-  if (header.back() != '\n') throw std::runtime_error("invalid header");
+  if (header.empty() || header.back() != '\n') throw std::runtime_error("invalid header");
   header.pop_back();
 
   // parse the dictionary
@@ -368,9 +372,11 @@ inline header_t parse_header(std::string header) {
   auto shape_v = npy::pyparse::parse_tuple(shape_s);
 
   shape_t shape;
-  for (auto item : shape_v) {
-    auto dim = static_cast<ndarray_len_t>(std::stoul(item));
-    shape.push_back(dim);
+  for (const auto &item : shape_v) {
+    auto dimension = pyparse::trim(item);
+    if (!dimension.empty() && dimension.front() == '+') dimension.erase(0, 1);
+    if (!is_digits(dimension)) throw std::runtime_error("invalid shape dimension");
+    shape.push_back(std::stoul(dimension));
   }
 
   return {dtype, fortran_order, shape};
@@ -419,32 +425,16 @@ inline void write_header(std::ostream &out, const header_t &header) {
 }
 
 inline std::string read_header(std::istream &istream) {
-  // check magic bytes an version number
-  version_t version = read_magic(istream);
-
-  uint32_t header_length = 0;
-  if (version == version_t{1, 0}) {
-    std::array<uint8_t, 2> header_len_le16{};
-    istream.read(reinterpret_cast<char *>(header_len_le16.data()), 2);
-    header_length = (header_len_le16[0] << 0) | (header_len_le16[1] << 8);
-
-    if ((magic_string_length + 2 + 2 + header_length) % 16 != 0) {
-      // TODO(llohse): display warning
-    }
-  } else if (version == version_t{2, 0}) {
-    std::array<uint8_t, 4> header_len_le32{};
-    istream.read(reinterpret_cast<char *>(header_len_le32.data()), 4);
-
-    header_length =
-        (header_len_le32[0] << 0) | (header_len_le32[1] << 8) | (header_len_le32[2] << 16) | (header_len_le32[3] << 24);
-
-    if ((magic_string_length + 2 + 4 + header_length) % 16 != 0) {
-      // TODO(llohse): display warning
-    }
-  } else {
+  const auto version = read_magic(istream);
+  if (version != version_t{1, 0} && version != version_t{2, 0})
     throw std::runtime_error("unsupported file format version");
-  }
 
+  std::array<uint8_t, 4> length_bytes{};
+  if (!istream.read(reinterpret_cast<char *>(length_bytes.data()), version.first == 1 ? 2 : 4))
+    throw std::runtime_error("io error: incomplete npy header length");
+
+  const uint32_t header_length = uint32_t{length_bytes.at(0)} | (uint32_t{length_bytes.at(1)} << 8) |
+                                 (uint32_t{length_bytes.at(2)} << 16) | (uint32_t{length_bytes.at(3)} << 24);
   // Bound the attacker-controlled header_length before allocating: a crafted .npy can
   // declare header_length up to 4 GiB (v2 u32), forcing a huge allocation (DoS). The cap
   // is generous (well above any real header, which is at most a few hundred KB even for
@@ -454,10 +444,9 @@ inline std::string read_header(std::istream &istream) {
     throw std::runtime_error("invalid file format: header_length exceeds maximum");
   }
 
-  auto buf_v = std::vector<char>(header_length);
-  istream.read(buf_v.data(), header_length);
-  std::string header(buf_v.data(), header_length);
-
+  if (header_length == 0) throw std::runtime_error("invalid empty npy header");
+  std::string header(header_length, '\0');
+  if (!istream.read(&header.front(), header_length)) throw std::runtime_error("io error: incomplete npy header");
   return header;
 }
 
@@ -488,66 +477,49 @@ struct npy_data_ptr {
   bool fortran_order = false;
 };
 
+namespace detail {
+template <typename Scalar>
+inline header_t read_typed_header(std::istream &in) {
+  auto header = parse_header(read_header(in));
+  const auto &dtype = dtype_map.at(std::type_index(typeid(Scalar)));
+  if (header.dtype.tie() != dtype.tie()) throw std::runtime_error("formatting error: typestrings not matching");
+  return header;
+}
+
+template <typename Scalar>
+inline std::streamsize payload_bytes(std::uintmax_t count) {
+  const auto max_bytes = static_cast<std::uintmax_t>(std::numeric_limits<std::streamsize>::max());
+  if (count > max_bytes / sizeof(Scalar)) throw std::runtime_error("array too large for a single stream operation");
+  return static_cast<std::streamsize>(count * sizeof(Scalar));
+}
+
+inline void read_payload(std::istream &in, void *dst, std::streamsize bytes) {
+  if (bytes != 0 && !in.read(static_cast<char *>(dst), bytes))
+    throw std::runtime_error("io error: incomplete npy payload");
+}
+}  // namespace detail
+
 template <typename Scalar>
 inline npy_data<Scalar> read_npy(std::istream &in) {
-  std::string header_s = read_header(in);
-
-  // parse header
-  header_t header = parse_header(header_s);
-
-  // check if the typestring matches the given one
-  const dtype_t dtype = dtype_map.at(std::type_index(typeid(Scalar)));
-
-  if (header.dtype.tie() != dtype.tie()) {
-    throw std::runtime_error("formatting error: typestrings not matching");
-  }
-
-  // compute the data size based on the shape
-  auto size = static_cast<size_t>(comp_size(header.shape));
-
+  auto header = detail::read_typed_header<Scalar>(in);
+  const auto count = comp_size(header.shape);
+  const auto bytes = detail::payload_bytes<Scalar>(count);
   npy_data<Scalar> data;
-
-  data.shape = header.shape;
+  if (count > data.data.max_size()) throw std::length_error("array too large for destination vector");
+  data.data.resize(count);
+  detail::read_payload(in, data.data.data(), bytes);
+  data.shape = std::move(header.shape);
   data.fortran_order = header.fortran_order;
-
-  data.data.resize(size);
-
-  // read the data
-  in.read(reinterpret_cast<char *>(data.data.data()), sizeof(Scalar) * size);
-
   return data;
 }
 
 // Read in file order into the first elements of dst. A short read may partially update dst.
 template <typename Scalar, typename Allocator>
 inline header_t read_npy_into(std::istream &in, std::vector<Scalar, Allocator> &dst) {
-  const auto header_text = read_header(in);
-  if (!in) {
-    throw std::runtime_error("io error: incomplete npy header");
-  }
-
-  auto header = parse_header(header_text);
-  const auto &dtype = dtype_map.at(std::type_index(typeid(Scalar)));
-  if (header.dtype.tie() != dtype.tie()) {
-    throw std::runtime_error("formatting error: typestrings not matching");
-  }
-
-  const std::uintmax_t count = comp_size(header.shape);
-  if (count > dst.size()) {
-    throw std::runtime_error("destination vector too small");
-  }
-  if (count == 0) {
-    return header;
-  }
-
-  const auto max_bytes = static_cast<std::uintmax_t>(std::numeric_limits<std::streamsize>::max());
-  if (count > max_bytes / sizeof(Scalar)) {
-    throw std::runtime_error("array too large for a single stream read");
-  }
-  const auto bytes = static_cast<std::streamsize>(count * sizeof(Scalar));
-  if (!in.read(reinterpret_cast<char *>(dst.data()), bytes)) {
-    throw std::runtime_error("io error: incomplete npy payload");
-  }
+  auto header = detail::read_typed_header<Scalar>(in);
+  const auto count = comp_size(header.shape);
+  if (count > dst.size()) throw std::runtime_error("destination vector too small");
+  detail::read_payload(in, dst.data(), detail::payload_bytes<Scalar>(count));
   return header;
 }
 
