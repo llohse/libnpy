@@ -1,8 +1,10 @@
 #include <algorithm>
 #include <array>
 #include <complex>
+#include <cstdint>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -82,6 +84,12 @@ TEST_CASE("Load double precision complex data", "[read]") {
   REQUIRE(dt.fortran_order == true);
 }
 
+TEST_CASE("Load the native plain char dtype", "[read]") {
+  const auto path = std::numeric_limits<char>::is_signed ? "data/matrix_i1.npy" : "data/matrix_u1.npy";
+  const auto array = npy::read_npy<char>(path);
+  REQUIRE(array.data == cast_data<char>(expect_data_int));
+}
+
 TEST_CASE("Load int8 data", "[read]") {
   auto d = npy::read_npy<signed char>("data/matrix_i1.npy");
 
@@ -125,16 +133,16 @@ TEST_CASE("Load int32 data", "[read]") {
 }
 
 TEST_CASE("Load int64 data", "[read]") {
-  auto d = npy::read_npy<signed long>("data/matrix_i8.npy");
+  auto d = npy::read_npy<std::int64_t>("data/matrix_i8.npy");
 
   REQUIRE(d.shape == expect_shape);
-  REQUIRE(d.data == cast_data<signed long>(expect_data_int));
+  REQUIRE(d.data == cast_data<std::int64_t>(expect_data_int));
   REQUIRE(d.fortran_order == false);
 
-  auto dt = npy::read_npy<signed long>("data/matrix_i8_t.npy");
+  auto dt = npy::read_npy<std::int64_t>("data/matrix_i8_t.npy");
 
   REQUIRE(dt.shape == expect_shape_t);
-  REQUIRE(dt.data == cast_data<signed long>(expect_data_int));
+  REQUIRE(dt.data == cast_data<std::int64_t>(expect_data_int));
   REQUIRE(dt.fortran_order == true);
 }
 
@@ -181,16 +189,16 @@ TEST_CASE("Load uint32 data", "[read]") {
 }
 
 TEST_CASE("Load uint64 data", "[read]") {
-  auto d = npy::read_npy<unsigned long>("data/matrix_u8.npy");
+  auto d = npy::read_npy<std::uint64_t>("data/matrix_u8.npy");
 
   REQUIRE(d.shape == expect_shape);
-  REQUIRE(d.data == cast_data<unsigned long>(expect_data_int));
+  REQUIRE(d.data == cast_data<std::uint64_t>(expect_data_int));
   REQUIRE(d.fortran_order == false);
 
-  auto dt = npy::read_npy<unsigned long>("data/matrix_u8_t.npy");
+  auto dt = npy::read_npy<std::uint64_t>("data/matrix_u8_t.npy");
 
   REQUIRE(dt.shape == expect_shape_t);
-  REQUIRE(dt.data == cast_data<unsigned long>(expect_data_int));
+  REQUIRE(dt.data == cast_data<std::uint64_t>(expect_data_int));
   REQUIRE(dt.fortran_order == true);
 }
 

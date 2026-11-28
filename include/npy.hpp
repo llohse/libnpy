@@ -122,7 +122,7 @@ const std::unordered_map<std::type_index, dtype_t> dtype_map = {
     {std::type_index(typeid(float)), {host_endian_char, 'f', sizeof(float)}},
     {std::type_index(typeid(double)), {host_endian_char, 'f', sizeof(double)}},
     {std::type_index(typeid(long double)), {host_endian_char, 'f', sizeof(long double)}},
-    {std::type_index(typeid(char)), {no_endian_char, 'i', sizeof(char)}},
+    {std::type_index(typeid(char)), {no_endian_char, std::numeric_limits<char>::is_signed ? 'i' : 'u', sizeof(char)}},
     {std::type_index(typeid(signed char)), {no_endian_char, 'i', sizeof(signed char)}},
     {std::type_index(typeid(short)), {host_endian_char, 'i', sizeof(short)}},
     {std::type_index(typeid(int)), {host_endian_char, 'i', sizeof(int)}},
