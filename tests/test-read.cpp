@@ -1,7 +1,9 @@
 #include <algorithm>
 #include <array>
 #include <complex>
+#include <fstream>
 #include <iostream>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -242,4 +244,58 @@ TEST_CASE("Load _empty_ single precision data", "[read]") {
 TEST_CASE("Load _empty_ single precision data with wrong data type", "[read]") {
   REQUIRE_THROWS_WITH([]() { auto d = npy::read_npy<float>("data/empty_i8.npy"); }(),
                       "formatting error: typestrings not matching");
+}
+
+TEST_CASE("Read a file into an oversized vector", "[read_into]") {
+  std::vector<float> dst(8, -1);
+  const auto *storage = dst.data();
+  const auto header = npy::read_npy_into("data/matrix_f4_t.npy", dst);
+
+  REQUIRE(header.shape == expect_shape_t);
+  REQUIRE(header.fortran_order);
+  REQUIRE(header.dtype.tie() == npy::dtype_map.at(typeid(float)).tie());
+  REQUIRE(dst.data() == storage);
+  REQUIRE(dst == std::vector<float>{1, 2, 3, 4, 5, 6, -1, -1});
+}
+
+TEST_CASE("Read a scalar from a stream into an exact-size vector", "[read_into]") {
+  std::ifstream in("data/scalar_f4.npy", std::ios::binary);
+  std::vector<float> dst(1);
+  const auto header = npy::read_npy_into(in, dst);
+
+  REQUIRE(header.shape.empty());
+  REQUIRE_FALSE(header.fortran_order);
+  REQUIRE(dst.front() == expect_scalar);
+}
+
+TEST_CASE("Read a zero-element array into an empty vector", "[read_into]") {
+  std::vector<float> dst;
+  const auto header = npy::read_npy_into("data/empty_f4.npy", dst);
+
+  REQUIRE(header.shape == npy::shape_t{2, 0});
+  REQUIRE(dst.empty());
+}
+
+TEST_CASE("Reject an unsuitable vector before writing", "[read_into]") {
+  std::vector<float> dst(5, -1);
+
+  SECTION("Reserved storage does not increase the writable size") {
+    dst.reserve(6);
+    REQUIRE_THROWS_WITH(npy::read_npy_into("data/matrix_f4.npy", dst), "destination vector too small");
+  }
+  SECTION("A different dtype is rejected even when there is enough space") {
+    REQUIRE_THROWS_WITH(npy::read_npy_into("data/scalar_f8.npy", dst), "formatting error: typestrings not matching");
+  }
+  REQUIRE(dst == std::vector<float>(5, -1));
+}
+
+TEST_CASE("Report a truncated vector payload", "[read_into]") {
+  std::ostringstream out;
+  npy::write_npy(out, npy::npy_data<float>{{1, 2}, {2}, false});
+  auto bytes = out.str();
+  bytes.pop_back();
+
+  std::istringstream in(bytes);
+  std::vector<float> dst(2);
+  REQUIRE_THROWS_WITH(npy::read_npy_into(in, dst), "io error: incomplete npy payload");
 }

@@ -35,7 +35,6 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
-#include <type_traits>
 #include <typeindex>
 #include <typeinfo>
 #include <unordered_map>
@@ -519,41 +518,37 @@ inline npy_data<Scalar> read_npy(std::istream &in) {
   return data;
 }
 
-template <typename Scalar, typename It>
-inline npy_data_ptr<Scalar> read_npy(std::istream &in, It dst_buf, size_t count) {
-  static_assert(std::is_same<Scalar, typename std::iterator_traits<It>::value_type>::value,
-                "Scalar and It::value_type must be identical");
+// Read in file order into the first elements of dst. A short read may partially update dst.
+template <typename Scalar, typename Allocator>
+inline header_t read_npy_into(std::istream &in, std::vector<Scalar, Allocator> &dst) {
+  const auto header_text = read_header(in);
+  if (!in) {
+    throw std::runtime_error("io error: incomplete npy header");
+  }
 
-  std::string header_s = read_header(in);
-
-  // parse header
-  header_t header = parse_header(header_s);
-
-  // check if the typestring matches the given one
-  const dtype_t dtype = dtype_map.at(std::type_index(typeid(Scalar)));
-
+  auto header = parse_header(header_text);
+  const auto &dtype = dtype_map.at(std::type_index(typeid(Scalar)));
   if (header.dtype.tie() != dtype.tie()) {
     throw std::runtime_error("formatting error: typestrings not matching");
   }
 
-  // compute the data size based on the shape
-  auto size = static_cast<size_t>(comp_size(header.shape));
-
-  if (size > count) {
-    throw std::runtime_error("dst_buf too small to hold file contents");
+  const std::uintmax_t count = comp_size(header.shape);
+  if (count > dst.size()) {
+    throw std::runtime_error("destination vector too small");
+  }
+  if (count == 0) {
+    return header;
   }
 
-  npy_data_ptr<Scalar> data;
-
-  data.shape = header.shape;
-  data.fortran_order = header.fortran_order;
-
-  data.data_ptr = &(*dst_buf);
-
-  // read the data
-  in.read(reinterpret_cast<char *>(data.data_ptr), sizeof(Scalar) * size);
-
-  return data;
+  const auto max_bytes = static_cast<std::uintmax_t>(std::numeric_limits<std::streamsize>::max());
+  if (count > max_bytes / sizeof(Scalar)) {
+    throw std::runtime_error("array too large for a single stream read");
+  }
+  const auto bytes = static_cast<std::streamsize>(count * sizeof(Scalar));
+  if (!in.read(reinterpret_cast<char *>(dst.data()), bytes)) {
+    throw std::runtime_error("io error: incomplete npy payload");
+  }
+  return header;
 }
 
 template <typename Scalar>
@@ -566,14 +561,14 @@ inline npy_data<Scalar> read_npy(const std::string &filename) {
   return read_npy<Scalar>(stream);
 }
 
-template <typename Scalar, typename It>
-inline npy_data_ptr<Scalar> read_npy(const std::string &filename, It dst_buf, size_t count) {
+template <typename Scalar, typename Allocator>
+inline header_t read_npy_into(const std::string &filename, std::vector<Scalar, Allocator> &dst) {
   std::ifstream stream(filename, std::ifstream::binary);
   if (!stream) {
     throw std::runtime_error("io error: failed to open a file.");
   }
 
-  return read_npy<Scalar>(stream, dst_buf, count);
+  return read_npy_into(stream, dst);
 }
 
 template <typename Scalar>
