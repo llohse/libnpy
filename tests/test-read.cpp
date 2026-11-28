@@ -16,6 +16,12 @@
 #define CATCH_CONFIG_MAIN
 #include "catch2/catch.hpp"
 
+const npy::dtype_t &float_dtype_from_other_translation_unit();
+
+TEST_CASE("Dtype lookups share the same entry across translation units", "[dtype]") {
+  REQUIRE(&float_dtype_from_other_translation_unit() == &npy::dtype_map.at(typeid(float)));
+}
+
 const npy::shape_t expect_shape{2, 3};
 const npy::shape_t expect_shape_t{3, 2};
 const std::vector<int> expect_data_int{1, 2, 3, 4, 5, 6};
