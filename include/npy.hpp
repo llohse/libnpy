@@ -571,50 +571,53 @@ inline header_t read_npy_into(const std::string &filename, std::vector<Scalar, A
   return read_npy_into(stream, dst);
 }
 
+namespace detail {
+inline void write_array(std::ostream &out, const header_t &header, const char *data, std::streamsize bytes) {
+  write_header(out, header);
+  if (bytes != 0) out.write(data, bytes);
+  if (!out) throw std::runtime_error("io error: failed to write npy array");
+}
+
+inline void write_array(const std::string &filename, const header_t &header, const char *data, std::streamsize bytes) {
+  std::ofstream out(filename, std::ios::binary);
+  if (!out) throw std::runtime_error("io error: failed to open a file.");
+  write_array(out, header, data, bytes);
+  out.close();
+  if (!out) throw std::runtime_error("io error: failed to close npy file");
+}
+
+template <typename Output, typename Scalar>
+inline void write_buffer(Output &out, const shape_t &shape, bool fortran_order, const Scalar *data,
+                         std::uintmax_t available = std::numeric_limits<std::uintmax_t>::max()) {
+  const std::uintmax_t count = comp_size(shape);
+  if (count > available) throw std::runtime_error("source vector too small");
+  if (count != 0 && data == nullptr) throw std::runtime_error("null source buffer");
+  const auto max_bytes = static_cast<std::uintmax_t>(std::numeric_limits<std::streamsize>::max());
+  if (count > max_bytes / sizeof(Scalar)) throw std::runtime_error("array too large for a single stream operation");
+  const auto bytes = static_cast<std::streamsize>(count * sizeof(Scalar));
+  const auto &dtype = dtype_map.at(std::type_index(typeid(Scalar)));
+  write_array(out, {dtype, fortran_order, shape}, reinterpret_cast<const char *>(data), bytes);
+}
+}  // namespace detail
+
 template <typename Scalar>
 inline void write_npy(std::ostream &out, const npy_data<Scalar> &data) {
-  //  static_assert(has_typestring<Scalar>::value, "scalar type not
-  //  understood");
-  const dtype_t dtype = dtype_map.at(std::type_index(typeid(Scalar)));
-
-  header_t header{dtype, data.fortran_order, data.shape};
-  write_header(out, header);
-
-  auto size = static_cast<size_t>(comp_size(data.shape));
-
-  out.write(reinterpret_cast<const char *>(data.data.data()), sizeof(Scalar) * size);
+  detail::write_buffer(out, data.shape, data.fortran_order, data.data.data(), data.data.size());
 }
 
 template <typename Scalar>
 inline void write_npy(const std::string &filename, const npy_data<Scalar> &data) {
-  std::ofstream stream(filename, std::ofstream::binary);
-  if (!stream) {
-    throw std::runtime_error("io error: failed to open a file.");
-  }
-
-  write_npy<Scalar>(stream, data);
+  detail::write_buffer(filename, data.shape, data.fortran_order, data.data.data(), data.data.size());
 }
 
 template <typename Scalar>
-inline void write_npy(std::ostream &out, const npy_data_ptr<Scalar> &data_ptr) {
-  const dtype_t dtype = dtype_map.at(std::type_index(typeid(Scalar)));
-
-  header_t header{dtype, data_ptr.fortran_order, data_ptr.shape};
-  write_header(out, header);
-
-  auto size = static_cast<size_t>(comp_size(data_ptr.shape));
-
-  out.write(reinterpret_cast<const char *>(data_ptr.data_ptr), sizeof(Scalar) * size);
+inline void write_npy(std::ostream &out, const npy_data_ptr<Scalar> &data) {
+  detail::write_buffer(out, data.shape, data.fortran_order, data.data_ptr);
 }
 
 template <typename Scalar>
-inline void write_npy(const std::string &filename, const npy_data_ptr<Scalar> &data_ptr) {
-  std::ofstream stream(filename, std::ofstream::binary);
-  if (!stream) {
-    throw std::runtime_error("io error: failed to open a file.");
-  }
-
-  write_npy<Scalar>(stream, data_ptr);
+inline void write_npy(const std::string &filename, const npy_data_ptr<Scalar> &data) {
+  detail::write_buffer(filename, data.shape, data.fortran_order, data.data_ptr);
 }
 
 // old interface
