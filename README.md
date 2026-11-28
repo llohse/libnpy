@@ -9,7 +9,7 @@ It also allows *reading* .npy files, although only a very limited subset of data
 
 ## Features
  - Writing C++ vectors (std::vector<T>) to .npy files
- - Reading (some) simple .npy files into C++ vectors
+ - Reading .npy arrays into a new or existing C++ vector
 
 ## Supported data types and mapping
  Only *scalar* *numeric* data types are supported. There is no natural way to represent more complex objects and parsing the header becomes tremendously more complex.
@@ -42,23 +42,42 @@ libnpy is a single-header library for C++14 or later. Use `#include <npy.hpp>` w
 
 The API has changed in the last release. The old C-style API is still available, but might get removed in the future.
 
-### Reading data:
+### Reading data
+
+Use `read_npy<T>` to allocate a vector sized to the array in the file. The result owns the values in `data` and records the array's `shape` and `fortran_order`.
+
 ```c++
-#include "npy.hpp"
-#include <vector>
-#include <string>
+#include <npy.hpp>
+#include <iostream>
 
 int main() {
-  
-  const std::string path {"data.npy"};
-  npy::npy_data d = npy::read_npy<double>(path);
-
-  std::vector<double> data = d.data;
-  std::vector<unsigned long> shape = d.shape;
-  bool fortran_order = d.fortran_order;
+  const auto array = npy::read_npy<double>("data.npy");
+  std::cout << array.data.size() << " elements\n";
 }
-
 ```
+
+### Reusing a vector across reads
+
+Use `read_npy_into` when you already have a vector of the file's element type. For example, this loop allocates storage once for frames of up to 4096 floats and reads each file into that storage.
+
+```c++
+#include <npy.hpp>
+#include <iostream>
+#include <string>
+#include <vector>
+
+int main() {
+  std::vector<float> frame(4096);
+  for (const std::string path : {"frame-0.npy", "frame-1.npy"}) {
+    const auto header = npy::read_npy_into(path, frame);
+    std::cout << path << ": " << npy::comp_size(header.shape) << " elements\n";
+  }
+}
+```
+
+For an open binary input stream, use `npy::read_npy_into(stream, frame)`. Both overloads return an `npy::header_t` with the file's `dtype`, `shape`, and `fortran_order`. The reader writes the values in file order starting at index zero. For a smaller frame, only the first `npy::comp_size(header.shape)` elements belong to the current frame.
+
+The writable limit is `frame.size()`. Use the vector constructor or `resize()` to create the elements before reading. A dtype mismatch or insufficient size throws before writing. A truncated payload throws and can leave the vector partially updated.
 
 ### Writing data:
 ```c++
@@ -69,7 +88,7 @@ int main() {
 int main() {
   const std::vector<double> data{1, 2, 3, 4, 5, 6};
 
-  npy::npy_data d;
+  npy::npy_data<double> d;
   d.data = data;
   d.shape = {2, 3};
   d.fortran_order = false; // optional

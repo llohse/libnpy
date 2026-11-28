@@ -35,7 +35,6 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
-#include <type_traits>
 #include <typeindex>
 #include <typeinfo>
 #include <unordered_map>
@@ -519,6 +518,39 @@ inline npy_data<Scalar> read_npy(std::istream &in) {
   return data;
 }
 
+// Read in file order into the first elements of dst. A short read may partially update dst.
+template <typename Scalar, typename Allocator>
+inline header_t read_npy_into(std::istream &in, std::vector<Scalar, Allocator> &dst) {
+  const auto header_text = read_header(in);
+  if (!in) {
+    throw std::runtime_error("io error: incomplete npy header");
+  }
+
+  auto header = parse_header(header_text);
+  const auto &dtype = dtype_map.at(std::type_index(typeid(Scalar)));
+  if (header.dtype.tie() != dtype.tie()) {
+    throw std::runtime_error("formatting error: typestrings not matching");
+  }
+
+  const std::uintmax_t count = comp_size(header.shape);
+  if (count > dst.size()) {
+    throw std::runtime_error("destination vector too small");
+  }
+  if (count == 0) {
+    return header;
+  }
+
+  const auto max_bytes = static_cast<std::uintmax_t>(std::numeric_limits<std::streamsize>::max());
+  if (count > max_bytes / sizeof(Scalar)) {
+    throw std::runtime_error("array too large for a single stream read");
+  }
+  const auto bytes = static_cast<std::streamsize>(count * sizeof(Scalar));
+  if (!in.read(reinterpret_cast<char *>(dst.data()), bytes)) {
+    throw std::runtime_error("io error: incomplete npy payload");
+  }
+  return header;
+}
+
 template <typename Scalar>
 inline npy_data<Scalar> read_npy(const std::string &filename) {
   std::ifstream stream(filename, std::ifstream::binary);
@@ -527,6 +559,16 @@ inline npy_data<Scalar> read_npy(const std::string &filename) {
   }
 
   return read_npy<Scalar>(stream);
+}
+
+template <typename Scalar, typename Allocator>
+inline header_t read_npy_into(const std::string &filename, std::vector<Scalar, Allocator> &dst) {
+  std::ifstream stream(filename, std::ifstream::binary);
+  if (!stream) {
+    throw std::runtime_error("io error: failed to open a file.");
+  }
+
+  return read_npy_into(stream, dst);
 }
 
 template <typename Scalar>
