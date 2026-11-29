@@ -592,8 +592,6 @@ inline header_t read_npy_into(const std::string &filename, std::vector<Scalar, A
 
 template <typename Scalar>
 inline void write_npy(std::ostream &out, const npy_data<Scalar> &data) {
-  //  static_assert(has_typestring<Scalar>::value, "scalar type not
-  //  understood");
   const dtype_t dtype = dtype_map.at(std::type_index(typeid(Scalar)));
 
   const auto size = comp_size(data.shape);
