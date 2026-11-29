@@ -500,6 +500,16 @@ struct npy_data_ptr {
 };
 
 template <typename Scalar>
+inline header_t read_typed_header(std::istream &in) {
+  auto header = parse_header(read_header(in));
+  const auto &dtype = dtype_map.at(std::type_index(typeid(Scalar)));
+  if (header.dtype.tie() != dtype.tie()) {
+    throw std::runtime_error("formatting error: typestrings not matching");
+  }
+  return header;
+}
+
+template <typename Scalar>
 inline std::streamsize checked_payload_bytes(std::uintmax_t count) {
   const auto max_bytes = static_cast<std::uintmax_t>(std::numeric_limits<std::streamsize>::max());
   if (count > max_bytes / sizeof(Scalar)) {
@@ -510,17 +520,7 @@ inline std::streamsize checked_payload_bytes(std::uintmax_t count) {
 
 template <typename Scalar>
 inline npy_data<Scalar> read_npy(std::istream &in) {
-  std::string header_s = read_header(in);
-
-  // parse header
-  header_t header = parse_header(header_s);
-
-  // check if the typestring matches the given one
-  const dtype_t dtype = dtype_map.at(std::type_index(typeid(Scalar)));
-
-  if (header.dtype.tie() != dtype.tie()) {
-    throw std::runtime_error("formatting error: typestrings not matching");
-  }
+  const auto header = npy::read_typed_header<Scalar>(in);
 
   // compute the data size based on the shape
   const std::uintmax_t size = comp_size(header.shape);
@@ -545,16 +545,7 @@ inline npy_data<Scalar> read_npy(std::istream &in) {
 // Read in file order into the first elements of dst. A short read may partially update dst.
 template <typename Scalar, typename Allocator>
 inline header_t read_npy_into(std::istream &in, std::vector<Scalar, Allocator> &dst) {
-  const auto header_text = read_header(in);
-  if (!in) {
-    throw std::runtime_error("io error: incomplete npy header");
-  }
-
-  auto header = parse_header(header_text);
-  const auto &dtype = dtype_map.at(std::type_index(typeid(Scalar)));
-  if (header.dtype.tie() != dtype.tie()) {
-    throw std::runtime_error("formatting error: typestrings not matching");
-  }
+  auto header = npy::read_typed_header<Scalar>(in);
 
   const std::uintmax_t count = comp_size(header.shape);
   if (count > dst.size()) {
