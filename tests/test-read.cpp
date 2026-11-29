@@ -297,13 +297,16 @@ TEST_CASE("Reject an unsuitable vector before writing", "[read_into]") {
   REQUIRE(dst == std::vector<float>(5, -1));
 }
 
-TEST_CASE("Report a truncated vector payload", "[read_into]") {
+TEST_CASE("Report a truncated array payload", "[read][read_into]") {
   std::ostringstream out;
   npy::write_npy(out, npy::npy_data<float>{{1, 2}, {2}, false});
   auto bytes = out.str();
   bytes.pop_back();
 
   std::istringstream in(bytes);
-  std::vector<float> dst(2);
-  REQUIRE_THROWS_WITH(npy::read_npy_into(in, dst), "io error: incomplete npy payload");
+  SECTION("read_npy") { REQUIRE_THROWS_WITH(npy::read_npy<float>(in), "io error: incomplete npy payload"); }
+  SECTION("read_npy_into") {
+    std::vector<float> dst(2);
+    REQUIRE_THROWS_WITH(npy::read_npy_into(in, dst), "io error: incomplete npy payload");
+  }
 }

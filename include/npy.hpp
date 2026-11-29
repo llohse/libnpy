@@ -503,17 +503,25 @@ inline npy_data<Scalar> read_npy(std::istream &in) {
   }
 
   // compute the data size based on the shape
-  auto size = static_cast<size_t>(comp_size(header.shape));
+  const std::uintmax_t size = comp_size(header.shape);
+  const auto max_bytes = static_cast<std::uintmax_t>(std::numeric_limits<std::streamsize>::max());
+  if (size > max_bytes / sizeof(Scalar)) {
+    throw std::runtime_error("array too large for a single stream read");
+  }
 
   npy_data<Scalar> data;
 
   data.shape = header.shape;
   data.fortran_order = header.fortran_order;
 
-  data.data.resize(size);
+  if (size > data.data.max_size()) throw std::length_error("array too large for destination vector");
+  data.data.resize(static_cast<size_t>(size));
 
   // read the data
-  in.read(reinterpret_cast<char *>(data.data.data()), sizeof(Scalar) * size);
+  const auto bytes = static_cast<std::streamsize>(sizeof(Scalar) * size);
+  if (bytes != 0 && !in.read(reinterpret_cast<char *>(data.data.data()), bytes)) {
+    throw std::runtime_error("io error: incomplete npy payload");
+  }
 
   return data;
 }
