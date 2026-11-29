@@ -234,10 +234,11 @@ inline std::unordered_map<std::string, std::string> parse_dict(std::string in, c
   for (std::size_t i = 0; i < positions.size(); ++i) {
     const auto begin = positions[i].first;
     const auto end = i + 1 < positions.size() ? positions[i + 1].first : in.size();
+    const auto &key = positions[i].second;
     auto entry = trim(in.substr(begin, end - begin));
     if (!entry.empty() && entry.back() == ',') entry.pop_back();
 
-    map[positions[i].second] = get_value_from_map(entry);
+    map[key] = get_value_from_map(entry);
   }
 
   return map;
