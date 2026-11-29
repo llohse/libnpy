@@ -8,6 +8,18 @@
 #define CATCH_CONFIG_MAIN
 #include "catch2/catch.hpp"
 
+TEST_CASE("Stream field width does not affect NPY output", "[write]") {
+  const npy::npy_data<double> scalar{{1}, {}, false};
+  std::ostringstream expected;
+  write_npy(expected, scalar);
+
+  std::ostringstream out;
+  out.width(120);
+  out.fill('#');
+  write_npy(out, scalar);
+  REQUIRE(out.str() == expected.str());
+}
+
 #ifdef __linux__
 TEST_CASE("Report a buffered file write failure", "[write]") {
   const npy::npy_data<double> scalar{{1}, {}, false};

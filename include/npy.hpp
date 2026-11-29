@@ -423,7 +423,9 @@ inline void write_header(std::ostream &out, const header_t &header) {
     out.write(reinterpret_cast<char *>(header_len_le32.data()), 4);
   }
 
-  out << header_dict << padding << '\n';
+  out.write(header_dict.data(), static_cast<std::streamsize>(header_dict.size()));
+  out.write(padding.data(), static_cast<std::streamsize>(padding.size()));
+  out.put('\n');
 }
 
 inline std::string read_header(std::istream &istream) {
