@@ -48,5 +48,16 @@ jobs:
           name: Linux_Meson_Testlog
           path: build-tests/meson-logs/testlog.txt
 
-
-
+  windows:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.x'
+      - run: python -m pip install meson ninja numpy
+      - name: Configure MSVC in C++14 mode
+        env:
+          CXX: cl
+        run: meson setup build-tests --vsenv -Dtests=true -Dcpp_std=c++14
+      - run: meson test -C build-tests --print-errorlogs
