@@ -310,3 +310,30 @@ TEST_CASE("Report a truncated array payload", "[read][read_into]") {
     REQUIRE_THROWS_WITH(npy::read_npy_into(in, dst), "io error: incomplete npy payload");
   }
 }
+
+TEST_CASE("Reject incomplete NPY headers", "[read]") {
+  for (const char major : {char{1}, char{2}}) {
+    CAPTURE(major);
+    std::ostringstream prefix;
+    npy::write_magic(prefix, {major, 0});
+    const std::size_t width = major == 1 ? 2 : 4;
+    std::string length(width, '\0');
+
+    std::istringstream partial_length(prefix.str() + length.substr(1));
+    REQUIRE_THROWS_WITH(npy::read_header(partial_length), "io error: incomplete npy header length");
+
+    std::istringstream empty_header(prefix.str() + length);
+    REQUIRE_THROWS_WITH(npy::read_header(empty_header), "invalid empty npy header");
+
+    length.front() = 2;
+    std::istringstream partial_header(prefix.str() + length + "{");
+    REQUIRE_THROWS_WITH(npy::read_header(partial_header), "io error: incomplete npy header");
+  }
+}
+
+TEST_CASE("Reject empty header fields", "[read]") {
+  REQUIRE_THROWS_AS(npy::parse_header(""), std::runtime_error);
+  REQUIRE_THROWS_AS(npy::parse_header(" \n"), std::runtime_error);
+  REQUIRE_THROWS_AS(npy::pyparse::parse_str(""), std::runtime_error);
+  REQUIRE_THROWS_AS(npy::pyparse::parse_tuple(" "), std::runtime_error);
+}

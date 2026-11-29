@@ -207,7 +207,7 @@ inline std::unordered_map<std::string, std::string> parse_dict(std::string in, c
   in = trim(in);
 
   // unwrap dictionary
-  if ((in.front() == '{') && (in.back() == '}'))
+  if (in.size() >= 2 && in.front() == '{' && in.back() == '}')
     in = in.substr(1, in.length() - 2);
   else
     throw std::runtime_error("Not a Python dictionary.");
@@ -239,7 +239,7 @@ inline std::unordered_map<std::string, std::string> parse_dict(std::string in, c
 
     raw_value = trim(raw_value);
 
-    if (raw_value.back() == ',') raw_value.pop_back();
+    if (!raw_value.empty() && raw_value.back() == ',') raw_value.pop_back();
 
     map[key] = get_value_from_map(raw_value);
   }
@@ -261,7 +261,7 @@ inline bool parse_bool(const std::string &in) {
   Parses the string representation of a Python str
   */
 inline std::string parse_str(const std::string &in) {
-  if ((in.front() == '\'') && (in.back() == '\'')) return in.substr(1, in.length() - 2);
+  if (in.size() >= 2 && in.front() == '\'' && in.back() == '\'') return in.substr(1, in.length() - 2);
 
   throw std::runtime_error("Invalid python string.");
 }
@@ -275,7 +275,7 @@ inline std::vector<std::string> parse_tuple(std::string in) {
 
   in = trim(in);
 
-  if ((in.front() == '(') && (in.back() == ')'))
+  if (in.size() >= 2 && in.front() == '(' && in.back() == ')')
     in = in.substr(1, in.length() - 2);
   else
     throw std::runtime_error("Invalid Python tuple.");
@@ -345,7 +345,7 @@ inline header_t parse_header(std::string header) {
    */
 
   // remove trailing newline
-  if (header.back() != '\n') throw std::runtime_error("invalid header");
+  if (header.empty() || header.back() != '\n') throw std::runtime_error("invalid header");
   header.pop_back();
 
   // parse the dictionary
@@ -425,7 +425,8 @@ inline std::string read_header(std::istream &istream) {
   uint32_t header_length = 0;
   if (version == version_t{1, 0}) {
     std::array<uint8_t, 2> header_len_le16{};
-    istream.read(reinterpret_cast<char *>(header_len_le16.data()), 2);
+    if (!istream.read(reinterpret_cast<char *>(header_len_le16.data()), 2))
+      throw std::runtime_error("io error: incomplete npy header length");
     header_length = (header_len_le16[0] << 0) | (header_len_le16[1] << 8);
 
     if ((magic_string_length + 2 + 2 + header_length) % 16 != 0) {
@@ -433,7 +434,8 @@ inline std::string read_header(std::istream &istream) {
     }
   } else if (version == version_t{2, 0}) {
     std::array<uint8_t, 4> header_len_le32{};
-    istream.read(reinterpret_cast<char *>(header_len_le32.data()), 4);
+    if (!istream.read(reinterpret_cast<char *>(header_len_le32.data()), 4))
+      throw std::runtime_error("io error: incomplete npy header length");
 
     header_length =
         (header_len_le32[0] << 0) | (header_len_le32[1] << 8) | (header_len_le32[2] << 16) | (header_len_le32[3] << 24);
@@ -454,8 +456,9 @@ inline std::string read_header(std::istream &istream) {
     throw std::runtime_error("invalid file format: header_length exceeds maximum");
   }
 
+  if (header_length == 0) throw std::runtime_error("invalid empty npy header");
   auto buf_v = std::vector<char>(header_length);
-  istream.read(buf_v.data(), header_length);
+  if (!istream.read(buf_v.data(), header_length)) throw std::runtime_error("io error: incomplete npy header");
   std::string header(buf_v.data(), header_length);
 
   return header;
