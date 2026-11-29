@@ -5,6 +5,7 @@
 #include <fstream>
 #include <iostream>
 #include <limits>
+#include <locale>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -311,6 +312,17 @@ TEST_CASE("Report a truncated array payload", "[read][read_into]") {
   }
 }
 
+TEST_CASE("Load a NumPy v2.0 array", "[read]") {
+  std::ifstream in("data/matrix_f4_v2.npy", std::ios::binary);
+  REQUIRE(npy::read_magic(in) == npy::version_t{2, 0});
+  in.seekg(0);
+
+  const auto array = npy::read_npy<float>(in);
+  REQUIRE(array.shape == expect_shape);
+  REQUIRE(array.data == cast_data<float>(expect_data_int));
+  REQUIRE_FALSE(array.fortran_order);
+}
+
 TEST_CASE("Reject incomplete NPY headers", "[read]") {
   for (const char major : {char{1}, char{2}}) {
     CAPTURE(major);
@@ -352,4 +364,20 @@ TEST_CASE("Reject dtype item sizes that do not fit", "[read]") {
   const auto descriptor = "|u" + std::to_string(limit);
   REQUIRE(npy::parse_descr(descriptor).itemsize == limit);
   REQUIRE_THROWS_AS(npy::parse_descr(descriptor + "0"), std::out_of_range);
+}
+
+TEST_CASE("Dtype descriptors use ungrouped decimal digits", "[dtype]") {
+  struct grouped_digits : std::numpunct<char> {
+    char do_thousands_sep() const override { return ','; }
+    std::string do_grouping() const override { return "\1"; }
+  };
+
+  struct restore_global_locale {
+    const std::locale original = std::locale();
+    ~restore_global_locale() { std::locale::global(original); }
+  } restore_locale;
+  std::locale::global(std::locale(std::locale::classic(), new grouped_digits));
+
+  const npy::dtype_t dtype{'<', 'f', 16};
+  REQUIRE(dtype.str() == "<f16");
 }

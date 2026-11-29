@@ -81,7 +81,8 @@ struct dtype_t {
   unsigned int itemsize;
 
   inline std::string str() const {
-    std::stringstream ss;
+    std::ostringstream ss;
+    ss.imbue(std::locale::classic());
     ss << byteorder << kind << itemsize;
     return ss.str();
   }
@@ -291,7 +292,7 @@ inline std::string write_tuple(const std::vector<T> &v) {
   if (v.size() == 0) return "()";
 
   std::ostringstream ss;
-  ss.imbue(std::locale("C"));
+  ss.imbue(std::locale::classic());
 
   if (v.size() == 1) {
     ss << "(" << v.front() << ",)";
@@ -414,7 +415,9 @@ inline void write_header(std::ostream &out, const header_t &header) {
     out.write(reinterpret_cast<char *>(header_len_le32.data()), 4);
   }
 
-  out << header_dict << padding << '\n';
+  out.write(header_dict.data(), static_cast<std::streamsize>(header_dict.size()));
+  out.write(padding.data(), static_cast<std::streamsize>(padding.size()));
+  out.put('\n');
 }
 
 inline std::string read_header(std::istream &istream) {
@@ -456,9 +459,8 @@ inline std::string read_header(std::istream &istream) {
   }
 
   if (header_length == 0) throw std::runtime_error("invalid empty npy header");
-  auto buf_v = std::vector<char>(header_length);
-  if (!istream.read(buf_v.data(), header_length)) throw std::runtime_error("io error: incomplete npy header");
-  std::string header(buf_v.data(), header_length);
+  std::string header(header_length, '\0');
+  if (!istream.read(&header.front(), header_length)) throw std::runtime_error("io error: incomplete npy header");
 
   return header;
 }

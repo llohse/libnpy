@@ -11,6 +11,7 @@ values = np.arange(1, 7, dtype=np.float64)
 scalar = np.array(7, dtype=np.float64)
 expected = {
     "out11": values.reshape(2, 3),
+    "out_fortran": values.reshape(2, 3, order="F"),
     "out11_ptr": values.reshape(2, 3),
     "out12": values,
     "out21": scalar.reshape(1, 1, 1),
