@@ -16,8 +16,8 @@
 #define CATCH_CONFIG_MAIN
 #include "catch2/catch.hpp"
 
-const std::vector<unsigned long> expect_shape{2, 3};
-const std::vector<unsigned long> expect_shape_t{3, 2};
+const npy::shape_t expect_shape{2, 3};
+const npy::shape_t expect_shape_t{3, 2};
 const std::vector<int> expect_data_int{1, 2, 3, 4, 5, 6};
 const std::vector<bool> expect_data_bool{false, true, false, true, false, true};
 const int expect_scalar = 42;
@@ -344,6 +344,19 @@ TEST_CASE("A zero dimension makes the shape empty even after large dimensions", 
   REQUIRE_THROWS_WITH(npy::comp_size({limit, 2}), "invalid file format: shape product overflow");
 }
 
+TEST_CASE("Shape dimensions and element counts can exceed 32 bits", "[read]") {
+  constexpr std::uintmax_t large = std::uintmax_t{1} << 32;
+  const auto limit = static_cast<std::uintmax_t>(std::numeric_limits<npy::ndarray_len_t>::max());
+  if (limit < large) {
+    SUCCEED("This platform has a narrower array size type");
+    return;
+  }
+
+  const auto header = npy::parse_header("{'descr': '|u1', 'fortran_order': False, 'shape': (4294967296, 0)}\n");
+  REQUIRE(header.shape == npy::shape_t{static_cast<npy::ndarray_len_t>(large), 0});
+  REQUIRE(static_cast<std::uintmax_t>(npy::comp_size({65536, 65536})) == large);
+}
+
 TEST_CASE("Reject an unsuitable vector before writing", "[read_into]") {
   std::vector<float> dst(5, -1);
 
@@ -422,6 +435,14 @@ TEST_CASE("Accept spaces inside empty and singleton shape tuples", "[read]") {
   const std::string prefix = "{'descr': '|u1', 'fortran_order': False, 'shape': ";
   REQUIRE(npy::parse_header(prefix + "(2, )}\n").shape == npy::shape_t{2});
   REQUIRE(npy::parse_header(prefix + "( )}\n").shape.empty());
+}
+
+TEST_CASE("Reject shape dimensions outside the size type's range", "[read]") {
+  const auto limit = std::numeric_limits<npy::ndarray_len_t>::max();
+  const auto dimension = std::to_string(limit);
+  const std::string prefix = "{'descr': '|u1', 'fortran_order': False, 'shape': (";
+  REQUIRE(npy::parse_header(prefix + dimension + ",)}\n").shape == npy::shape_t{limit});
+  REQUIRE_THROWS_AS(npy::parse_header(prefix + dimension + "0,)}\n"), std::out_of_range);
 }
 
 TEST_CASE("Reject dtype item sizes that do not fit", "[read]") {

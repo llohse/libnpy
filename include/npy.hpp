@@ -73,7 +73,7 @@ constexpr std::array<char, 4> numtype_chars = {'f', 'i', 'u', 'c'};
 constexpr char host_endian_char = (big_endian ? big_endian_char : little_endian_char);
 
 /* npy array length */
-using ndarray_len_t = unsigned long int;
+using ndarray_len_t = std::size_t;
 using shape_t = std::vector<ndarray_len_t>;
 
 using version_t = std::pair<char, char>;
@@ -378,7 +378,9 @@ inline header_t parse_header(std::string header) {
     auto token = pyparse::trim(item);
     if (!token.empty() && token.front() == '+') token.erase(0, 1);
     if (!is_digits(token)) throw std::runtime_error("invalid shape dimension");
-    shape.push_back(std::stoul(token));
+    const auto dimension = std::stoull(token);
+    if (dimension > std::numeric_limits<ndarray_len_t>::max()) throw std::out_of_range("shape dimension out of range");
+    shape.push_back(static_cast<ndarray_len_t>(dimension));
   }
 
   return {dtype, fortran_order, shape};
