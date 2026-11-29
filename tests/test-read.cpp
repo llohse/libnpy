@@ -312,6 +312,17 @@ TEST_CASE("Report a truncated array payload", "[read][read_into]") {
   }
 }
 
+TEST_CASE("Load a NumPy v2.0 array", "[read]") {
+  std::ifstream in("data/matrix_f4_v2.npy", std::ios::binary);
+  REQUIRE(npy::read_magic(in) == npy::version_t{2, 0});
+  in.seekg(0);
+
+  const auto array = npy::read_npy<float>(in);
+  REQUIRE(array.shape == expect_shape);
+  REQUIRE(array.data == cast_data<float>(expect_data_int));
+  REQUIRE_FALSE(array.fortran_order);
+}
+
 TEST_CASE("Reject incomplete NPY headers", "[read]") {
   for (const char major : {char{1}, char{2}}) {
     CAPTURE(major);

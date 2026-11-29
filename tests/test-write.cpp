@@ -37,6 +37,9 @@ TEST_CASE("Write NPY fixtures", "[write]") {
   const npy::npy_data<double> data11{data1, leshape11, false};
   write_npy("data/out11.npy", data11);
 
+  const npy::npy_data<double> fortran_matrix{data1, leshape11, true};
+  write_npy("data/out_fortran.npy", fortran_matrix);
+
   const npy::npy_data<double> data12{data1, leshape12, false};
   write_npy("data/out12.npy", data12);
 

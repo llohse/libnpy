@@ -24,6 +24,10 @@ for d in dtypes:
     numpy.save(outdir / f"{data_name}_{d}.npy", a)
     numpy.save(outdir / f"{data_name}_{d}_t.npy", a.T)
 
+with (outdir / "matrix_f4_v2.npy").open("wb") as file:
+  matrix = numpy.array(data_categories["matrix"], dtype=numpy.float32)
+  numpy.lib.format.write_array(file, matrix, version=(2, 0), allow_pickle=False)
+
 booldata = [ [False, True, False], [True, False, True], ]
 a = numpy.array(booldata, numpy.dtype(bool))
 numpy.save(outdir / "bool.npy", a)
