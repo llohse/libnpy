@@ -466,11 +466,13 @@ inline std::string read_header(std::istream &istream) {
 }
 
 inline ndarray_len_t comp_size(const shape_t &shape) {
+  if (std::find(shape.begin(), shape.end(), ndarray_len_t{0}) != shape.end()) return 0;
+
   ndarray_len_t size = 1;
   for (ndarray_len_t i : shape) {
     // Reject overflow of the shape product (CWE-190): a wrapped product yields a
     // silent undersized buffer or a giant allocation downstream.
-    if (i != 0 && size > std::numeric_limits<ndarray_len_t>::max() / i)
+    if (size > std::numeric_limits<ndarray_len_t>::max() / i)
       throw std::runtime_error("invalid file format: shape product overflow");
     size *= i;
   }
