@@ -8,6 +8,15 @@
 #define CATCH_CONFIG_MAIN
 #include "catch2/catch.hpp"
 
+#ifdef __linux__
+TEST_CASE("Report a buffered file write failure", "[write]") {
+  const npy::npy_data<double> scalar{{1}, {}, false};
+  const npy::npy_data_ptr<double> ptr{scalar.data.data(), {}, false};
+  REQUIRE_THROWS_WITH(write_npy("/dev/full", scalar), "io error: failed to write npy file");
+  REQUIRE_THROWS_WITH(write_npy("/dev/full", ptr), "io error: failed to write npy file");
+}
+#endif
+
 TEST_CASE("Write NPY fixtures", "[write]") {
   const std::vector<double> data1{1, 2, 3, 4, 5, 6};
   const std::vector<unsigned long> leshape11{2, 3};
@@ -57,4 +66,23 @@ TEST_CASE("Reject an undersized source vector", "[write]") {
     contents << file.rdbuf();
     REQUIRE(contents.str() == "original");
   }
+}
+
+TEST_CASE("A null source pointer is valid only for an empty array", "[write]") {
+  const npy::npy_data_ptr<double> scalar{};
+  std::ostringstream out;
+  REQUIRE_THROWS_WITH(write_npy(out, scalar), "null source buffer");
+  REQUIRE(out.str().empty());
+
+  const std::string filename = "data/null-source.npy";
+  std::ofstream(filename, std::ios::binary) << "original";
+  REQUIRE_THROWS_WITH(write_npy(filename, scalar), "null source buffer");
+  std::ifstream file(filename, std::ios::binary);
+  std::ostringstream contents;
+  contents << file.rdbuf();
+  REQUIRE(contents.str() == "original");
+
+  write_npy(out, npy::npy_data_ptr<double>{nullptr, {0}, false});
+  std::istringstream in(out.str());
+  REQUIRE(npy::read_npy<double>(in).shape == npy::shape_t{0});
 }
