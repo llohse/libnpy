@@ -85,6 +85,19 @@ TEST_CASE("Reject payloads too large for a stream write", "[write]") {
   REQUIRE(out.str().empty());
 }
 
+TEST_CASE("An overflowing pointer shape leaves the destination file intact", "[write]") {
+  const double value = 1;
+  const npy::npy_data_ptr<double> data{&value, {std::numeric_limits<npy::ndarray_len_t>::max(), 2}, false};
+  const std::string filename = "data/overflowing-shape.npy";
+  std::ofstream(filename, std::ios::binary) << "original";
+  REQUIRE_THROWS_WITH(write_npy(filename, data), "invalid file format: shape product overflow");
+
+  std::ifstream file(filename, std::ios::binary);
+  std::ostringstream contents;
+  contents << file.rdbuf();
+  REQUIRE(contents.str() == "original");
+}
+
 TEST_CASE("A null source pointer is valid only for an empty array", "[write]") {
   const npy::npy_data_ptr<double> scalar{};
   std::ostringstream out;

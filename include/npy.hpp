@@ -583,56 +583,76 @@ inline header_t read_npy_into(const std::string &filename, std::vector<Scalar, A
 }
 
 template <typename Scalar>
-inline void write_npy(std::ostream &out, const npy_data<Scalar> &data) {
-  const dtype_t dtype = dtype_map.at(std::type_index(typeid(Scalar)));
+inline void validate_write_source(const npy_data<Scalar> &data, ndarray_len_t count) {
+  if (count > data.data.size()) throw std::runtime_error("source vector too small");
+}
 
-  const auto size = comp_size(data.shape);
-  if (size > data.data.size()) throw std::runtime_error("source vector too small");
-  const auto bytes = npy::checked_payload_bytes<Scalar>(size);
+template <typename Scalar>
+inline void validate_write_source(const npy_data_ptr<Scalar> &data, ndarray_len_t count) {
+  if (data.data_ptr == nullptr && count != 0) throw std::runtime_error("null source buffer");
+}
 
-  header_t header{dtype, data.fortran_order, data.shape};
+template <typename Scalar>
+inline void write_array(std::ostream &out, const header_t &header, const npy_data<Scalar> &source,
+                        std::streamsize bytes) {
   write_header(out, header);
+  if (bytes != 0) out.write(reinterpret_cast<const char *>(source.data.data()), bytes);
+}
 
-  out.write(reinterpret_cast<const char *>(data.data.data()), bytes);
+template <typename Scalar>
+inline void write_array(std::ostream &out, const header_t &header, const npy_data_ptr<Scalar> &source,
+                        std::streamsize bytes) {
+  write_header(out, header);
+  if (bytes != 0) out.write(reinterpret_cast<const char *>(source.data_ptr), bytes);
+}
+
+template <typename Source>
+inline void write_array(const std::string &filename, const header_t &header, const Source &source,
+                        std::streamsize bytes) {
+  std::ofstream stream(filename, std::ofstream::binary);
+  if (!stream) {
+    throw std::runtime_error("io error: failed to open a file.");
+  }
+
+  npy::write_array(stream, header, source, bytes);
+  stream.close();
+  if (!stream) throw std::runtime_error("io error: failed to write npy file");
+}
+
+template <typename Scalar>
+inline void write_npy(std::ostream &out, const npy_data<Scalar> &data) {
+  const auto &dtype = dtype_map.at(std::type_index(typeid(Scalar)));
+  const auto count = comp_size(data.shape);
+  npy::validate_write_source(data, count);
+  const auto bytes = npy::checked_payload_bytes<Scalar>(count);
+  npy::write_array(out, {dtype, data.fortran_order, data.shape}, data, bytes);
 }
 
 template <typename Scalar>
 inline void write_npy(const std::string &filename, const npy_data<Scalar> &data) {
-  if (comp_size(data.shape) > data.data.size()) throw std::runtime_error("source vector too small");
-  std::ofstream stream(filename, std::ofstream::binary);
-  if (!stream) {
-    throw std::runtime_error("io error: failed to open a file.");
-  }
-
-  write_npy<Scalar>(stream, data);
-  stream.close();
-  if (!stream) throw std::runtime_error("io error: failed to write npy file");
+  const auto count = comp_size(data.shape);
+  npy::validate_write_source(data, count);
+  const auto bytes = npy::checked_payload_bytes<Scalar>(count);
+  const auto &dtype = dtype_map.at(std::type_index(typeid(Scalar)));
+  npy::write_array(filename, {dtype, data.fortran_order, data.shape}, data, bytes);
 }
 
 template <typename Scalar>
 inline void write_npy(std::ostream &out, const npy_data_ptr<Scalar> &data_ptr) {
-  const dtype_t dtype = dtype_map.at(std::type_index(typeid(Scalar)));
-  const auto size = comp_size(data_ptr.shape);
-  if (data_ptr.data_ptr == nullptr && size != 0) throw std::runtime_error("null source buffer");
-  const auto bytes = npy::checked_payload_bytes<Scalar>(size);
-
-  header_t header{dtype, data_ptr.fortran_order, data_ptr.shape};
-  write_header(out, header);
-
-  if (bytes != 0) out.write(reinterpret_cast<const char *>(data_ptr.data_ptr), bytes);
+  const auto &dtype = dtype_map.at(std::type_index(typeid(Scalar)));
+  const auto count = comp_size(data_ptr.shape);
+  npy::validate_write_source(data_ptr, count);
+  const auto bytes = npy::checked_payload_bytes<Scalar>(count);
+  npy::write_array(out, {dtype, data_ptr.fortran_order, data_ptr.shape}, data_ptr, bytes);
 }
 
 template <typename Scalar>
 inline void write_npy(const std::string &filename, const npy_data_ptr<Scalar> &data_ptr) {
-  if (data_ptr.data_ptr == nullptr && comp_size(data_ptr.shape) != 0) throw std::runtime_error("null source buffer");
-  std::ofstream stream(filename, std::ofstream::binary);
-  if (!stream) {
-    throw std::runtime_error("io error: failed to open a file.");
-  }
-
-  write_npy<Scalar>(stream, data_ptr);
-  stream.close();
-  if (!stream) throw std::runtime_error("io error: failed to write npy file");
+  const auto count = comp_size(data_ptr.shape);
+  npy::validate_write_source(data_ptr, count);
+  const auto bytes = npy::checked_payload_bytes<Scalar>(count);
+  const auto &dtype = dtype_map.at(std::type_index(typeid(Scalar)));
+  npy::write_array(filename, {dtype, data_ptr.fortran_order, data_ptr.shape}, data_ptr, bytes);
 }
 
 // old interface
