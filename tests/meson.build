@@ -6,7 +6,7 @@ subdir('data')
 read_exe = executable('test-read', 'test-read.cpp',
                       dependencies : [libnpy_dep, catch2_dep])
 write_exe = executable('test-write', 'test-write.cpp',
-                       dependencies : [libnpy_dep, catch2_dep])
+                       dependencies : libnpy_dep)
 
 test('test read', read_exe, workdir : meson.current_build_dir(), depends : gen_data)
-test('test write', python, args : [files('verify-writes.py'), write_exe])
+test('test write', write_exe, workdir : meson.current_build_dir())
