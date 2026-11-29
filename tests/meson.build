@@ -10,3 +10,4 @@ write_exe = executable('test-write', 'test-write.cpp',
 
 test('test read', read_exe, workdir : meson.current_build_dir(), depends : gen_data)
 test('test write', write_exe, workdir : meson.current_build_dir())
+test('NumPy reads writer fixtures', python, args : [files('verify-writes.py'), write_exe])
