@@ -273,11 +273,11 @@ inline std::string parse_str(const std::string &in) {
 }
 
 /**
-  Parses the string represenatation of a Python tuple into a vector of its items
+  Parses the string representation of a Python tuple into a vector of its items
  */
 inline std::vector<std::string> parse_tuple(std::string in) {
   std::vector<std::string> v;
-  const char seperator = ',';
+  const char separator = ',';
 
   in = trim(in);
 
@@ -288,7 +288,7 @@ inline std::vector<std::string> parse_tuple(std::string in) {
 
   std::istringstream iss(in);
 
-  for (std::string token; std::getline(iss, token, seperator);) {
+  for (std::string token; std::getline(iss, token, separator);) {
     v.push_back(token);
   }
 
