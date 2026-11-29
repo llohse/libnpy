@@ -5,6 +5,7 @@
 #include <fstream>
 #include <iostream>
 #include <limits>
+#include <locale>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -352,4 +353,20 @@ TEST_CASE("Reject dtype item sizes that do not fit", "[read]") {
   const auto descriptor = "|u" + std::to_string(limit);
   REQUIRE(npy::parse_descr(descriptor).itemsize == limit);
   REQUIRE_THROWS_AS(npy::parse_descr(descriptor + "0"), std::out_of_range);
+}
+
+TEST_CASE("Dtype descriptors use ungrouped decimal digits", "[dtype]") {
+  struct grouped_digits : std::numpunct<char> {
+    char do_thousands_sep() const override { return ','; }
+    std::string do_grouping() const override { return "\1"; }
+  };
+
+  struct restore_global_locale {
+    const std::locale original = std::locale();
+    ~restore_global_locale() { std::locale::global(original); }
+  } restore_locale;
+  std::locale::global(std::locale(std::locale::classic(), new grouped_digits));
+
+  const npy::dtype_t dtype{'<', 'f', 16};
+  REQUIRE(dtype.str() == "<f16");
 }

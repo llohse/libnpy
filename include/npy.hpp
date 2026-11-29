@@ -81,7 +81,8 @@ struct dtype_t {
   unsigned int itemsize;
 
   inline std::string str() const {
-    std::stringstream ss;
+    std::ostringstream ss;
+    ss.imbue(std::locale::classic());
     ss << byteorder << kind << itemsize;
     return ss.str();
   }
@@ -300,7 +301,7 @@ inline std::string write_tuple(const std::vector<T> &v) {
   if (v.size() == 0) return "()";
 
   std::ostringstream ss;
-  ss.imbue(std::locale("C"));
+  ss.imbue(std::locale::classic());
 
   if (v.size() == 1) {
     ss << "(" << v.front() << ",)";
