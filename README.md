@@ -122,6 +122,8 @@ int main() {
 
 ```
 
+When writing to an existing `std::ostream`, check the stream state after `write_npy` or enable stream exceptions. The caller is responsible for flushing and closing the stream. The filename overloads close the file and throw if the write or close fails.
+
 See `tests/` for further examples.
 
 ## Tests
