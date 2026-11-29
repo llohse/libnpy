@@ -437,12 +437,21 @@ TEST_CASE("Accept spaces inside empty and singleton shape tuples", "[read]") {
   REQUIRE(npy::parse_header(prefix + "( )}\n").shape.empty());
 }
 
-TEST_CASE("Reject shape dimensions outside the size type's range", "[read]") {
-  const auto limit = std::numeric_limits<npy::ndarray_len_t>::max();
+TEST_CASE("Reject shape dimensions outside NumPy's size limit", "[read]") {
+  const auto limit = std::numeric_limits<npy::ndarray_len_t>::max() / 2;
   const auto dimension = std::to_string(limit);
   const std::string prefix = "{'descr': '|u1', 'fortran_order': False, 'shape': (";
-  REQUIRE(npy::parse_header(prefix + dimension + ",)}\n").shape == npy::shape_t{limit});
+  REQUIRE(npy::parse_header(prefix + dimension + ", 0)}\n").shape == npy::shape_t{limit, 0});
+  REQUIRE_THROWS_AS(npy::parse_header(prefix + std::to_string(limit + 1) + ", 0)}\n"), std::out_of_range);
   REQUIRE_THROWS_AS(npy::parse_header(prefix + dimension + "0,)}\n"), std::out_of_range);
+}
+
+TEST_CASE("Reject a NumPy layout above the size limit even with a zero dimension", "[read]") {
+  const auto limit = std::to_string(std::numeric_limits<npy::ndarray_len_t>::max() / 2);
+  const std::string double_header = "{'descr': '<f8', 'fortran_order': False, 'shape': (0, " + limit + ")}\n";
+  const std::string byte_header = "{'descr': '|u1', 'fortran_order': False, 'shape': (0, " + limit + ", 2)}\n";
+  REQUIRE_THROWS_WITH(npy::parse_header(double_header), "array layout exceeds NumPy's size limit");
+  REQUIRE_THROWS_WITH(npy::parse_header(byte_header), "array layout exceeds NumPy's size limit");
 }
 
 TEST_CASE("Reject dtype item sizes that do not fit", "[read]") {

@@ -323,6 +323,24 @@ inline std::string write_boolean(bool b) {
 
 }  // namespace pyparse
 
+namespace detail {
+
+inline void validate_numpy_layout(const shape_t &shape, std::size_t itemsize) {
+  // NumPy checks sizes using the signed counterpart of size_t.
+  constexpr auto limit = std::numeric_limits<std::size_t>::max() / 2;
+  auto layout_bytes = itemsize;
+  if (layout_bytes > limit) throw std::runtime_error("array layout exceeds NumPy's size limit");
+  for (const auto dimension : shape) {
+    if (dimension > limit) throw std::out_of_range("shape dimension exceeds NumPy's size limit");
+    // A zero dimension contributes a factor of one to NumPy's layout check.
+    if (dimension == 0) continue;
+    if (layout_bytes > limit / dimension) throw std::runtime_error("array layout exceeds NumPy's size limit");
+    layout_bytes *= dimension;
+  }
+}
+
+}  // namespace detail
+
 /// @brief Parse raw header text into the file dtype, shape, and storage order.
 /// @param header Raw header text, including its final newline.
 inline header_t parse_header(std::string header) {
@@ -383,6 +401,7 @@ inline header_t parse_header(std::string header) {
     shape.push_back(static_cast<ndarray_len_t>(dimension));
   }
 
+  detail::validate_numpy_layout(shape, dtype.itemsize);
   return {dtype, fortran_order, shape};
 }
 
@@ -396,6 +415,7 @@ inline std::string write_header_dict(const std::string &descr, bool fortran_orde
 /// @brief Write the magic bytes, version, and header for a `.npy` array to a binary stream.
 /// @note The caller writes the payload. Check the stream state or enable stream exceptions.
 inline void write_header(std::ostream &out, const header_t &header) {
+  detail::validate_numpy_layout(header.shape, header.dtype.itemsize);
   std::string header_dict = write_header_dict(header.dtype.str(), header.fortran_order, header.shape);
 
   std::size_t length = magic_string_length + 2 + 2 + header_dict.length() + 1;
@@ -725,6 +745,7 @@ inline void write_array(std::ostream &out, const header_t &header, const npy_dat
 template <typename Source>
 inline void write_array(const std::string &filename, const header_t &header, const Source &source,
                         std::streamsize bytes) {
+  detail::validate_numpy_layout(header.shape, header.dtype.itemsize);
   std::ofstream stream(filename, std::ofstream::binary);
   if (!stream) {
     throw std::runtime_error("io error: failed to open a file.");

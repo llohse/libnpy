@@ -51,6 +51,7 @@ The `LoadArrayFromNumpy` and `SaveArrayAsNumpy` overloads have been removed.
 - Replace `SaveArrayAsNumpy(...)` with `npy::write_npy(path, array)`. Use `npy::npy_data<T>` for owned data or `npy::npy_data_ptr<T>` to write directly from an existing buffer. Set `shape` and `fortran_order` to match the buffer layout.
 
 Use `npy::shape_t` for shapes and `npy::ndarray_len_t` for dimensions and `comp_size` results. Dimensions and element counts use `std::size_t`, which is unsigned and 64 bits on both 64-bit Windows and Linux.
+When reading or writing an array, libnpy checks that the dimensions and byte layout fit within NumPy's signed size limit.
 
 ### Reading data
 

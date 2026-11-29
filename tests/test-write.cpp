@@ -113,6 +113,29 @@ TEST_CASE("An overflowing pointer shape leaves the destination file intact", "[w
   REQUIRE(contents.str() == "original");
 }
 
+TEST_CASE("Reject empty shapes outside NumPy's size limits before writing", "[write]") {
+  const auto limit = std::numeric_limits<npy::ndarray_len_t>::max() / 2;
+
+  SECTION("Oversized dimension leaves the stream empty") {
+    const npy::npy_data<unsigned char> array{{}, {limit + 1, 0}, false};
+    std::ostringstream out;
+    REQUIRE_THROWS_AS(write_npy(out, array), std::out_of_range);
+    REQUIRE(out.str().empty());
+  }
+
+  SECTION("Oversized layout leaves the file intact") {
+    const npy::npy_data_ptr<double> array{nullptr, {0, limit}, false};
+    const std::string filename = "data/oversized-layout.npy";
+    std::ofstream(filename, std::ios::binary) << "original";
+    REQUIRE_THROWS_WITH(write_npy(filename, array), "array layout exceeds NumPy's size limit");
+
+    std::ifstream file(filename, std::ios::binary);
+    std::ostringstream contents;
+    contents << file.rdbuf();
+    REQUIRE(contents.str() == "original");
+  }
+}
+
 TEST_CASE("A null source pointer is valid only for an empty array", "[write]") {
   const npy::npy_data_ptr<double> scalar{};
   std::ostringstream out;
