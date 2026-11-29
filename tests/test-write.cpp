@@ -1,4 +1,6 @@
+#include <cstdint>
 #include <fstream>
+#include <limits>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -66,6 +68,21 @@ TEST_CASE("Reject an undersized source vector", "[write]") {
     contents << file.rdbuf();
     REQUIRE(contents.str() == "original");
   }
+}
+
+TEST_CASE("Reject payloads too large for a stream write", "[write]") {
+  const auto max_bytes = static_cast<std::uintmax_t>(std::numeric_limits<std::streamsize>::max());
+  const auto count = max_bytes / sizeof(double) + 1;
+  if (count > std::numeric_limits<npy::ndarray_len_t>::max()) {
+    SUCCEED("The shape type cannot represent a double array that large");
+    return;
+  }
+
+  const double value = 1;
+  const npy::npy_data_ptr<double> data{&value, {static_cast<npy::ndarray_len_t>(count)}, false};
+  std::ostringstream out;
+  REQUIRE_THROWS_WITH(write_npy(out, data), "array too large for a single stream operation");
+  REQUIRE(out.str().empty());
 }
 
 TEST_CASE("A null source pointer is valid only for an empty array", "[write]") {

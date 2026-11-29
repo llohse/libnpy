@@ -500,6 +500,15 @@ struct npy_data_ptr {
 };
 
 template <typename Scalar>
+inline std::streamsize checked_payload_bytes(std::uintmax_t count) {
+  const auto max_bytes = static_cast<std::uintmax_t>(std::numeric_limits<std::streamsize>::max());
+  if (count > max_bytes / sizeof(Scalar)) {
+    throw std::runtime_error("array too large for a single stream operation");
+  }
+  return static_cast<std::streamsize>(count * sizeof(Scalar));
+}
+
+template <typename Scalar>
 inline npy_data<Scalar> read_npy(std::istream &in) {
   std::string header_s = read_header(in);
 
@@ -515,10 +524,7 @@ inline npy_data<Scalar> read_npy(std::istream &in) {
 
   // compute the data size based on the shape
   const std::uintmax_t size = comp_size(header.shape);
-  const auto max_bytes = static_cast<std::uintmax_t>(std::numeric_limits<std::streamsize>::max());
-  if (size > max_bytes / sizeof(Scalar)) {
-    throw std::runtime_error("array too large for a single stream read");
-  }
+  const auto bytes = npy::checked_payload_bytes<Scalar>(size);
 
   npy_data<Scalar> data;
 
@@ -529,7 +535,6 @@ inline npy_data<Scalar> read_npy(std::istream &in) {
   data.data.resize(static_cast<std::size_t>(size));
 
   // read the data
-  const auto bytes = static_cast<std::streamsize>(sizeof(Scalar) * size);
   if (bytes != 0 && !in.read(reinterpret_cast<char *>(data.data.data()), bytes)) {
     throw std::runtime_error("io error: incomplete npy payload");
   }
@@ -559,11 +564,7 @@ inline header_t read_npy_into(std::istream &in, std::vector<Scalar, Allocator> &
     return header;
   }
 
-  const auto max_bytes = static_cast<std::uintmax_t>(std::numeric_limits<std::streamsize>::max());
-  if (count > max_bytes / sizeof(Scalar)) {
-    throw std::runtime_error("array too large for a single stream read");
-  }
-  const auto bytes = static_cast<std::streamsize>(count * sizeof(Scalar));
+  const auto bytes = npy::checked_payload_bytes<Scalar>(count);
   if (!in.read(reinterpret_cast<char *>(dst.data()), bytes)) {
     throw std::runtime_error("io error: incomplete npy payload");
   }
@@ -596,11 +597,12 @@ inline void write_npy(std::ostream &out, const npy_data<Scalar> &data) {
 
   const auto size = comp_size(data.shape);
   if (size > data.data.size()) throw std::runtime_error("source vector too small");
+  const auto bytes = npy::checked_payload_bytes<Scalar>(size);
 
   header_t header{dtype, data.fortran_order, data.shape};
   write_header(out, header);
 
-  out.write(reinterpret_cast<const char *>(data.data.data()), sizeof(Scalar) * size);
+  out.write(reinterpret_cast<const char *>(data.data.data()), bytes);
 }
 
 template <typename Scalar>
@@ -621,11 +623,12 @@ inline void write_npy(std::ostream &out, const npy_data_ptr<Scalar> &data_ptr) {
   const dtype_t dtype = dtype_map.at(std::type_index(typeid(Scalar)));
   const auto size = comp_size(data_ptr.shape);
   if (data_ptr.data_ptr == nullptr && size != 0) throw std::runtime_error("null source buffer");
+  const auto bytes = npy::checked_payload_bytes<Scalar>(size);
 
   header_t header{dtype, data_ptr.fortran_order, data_ptr.shape};
   write_header(out, header);
 
-  if (size != 0) out.write(reinterpret_cast<const char *>(data_ptr.data_ptr), sizeof(Scalar) * size);
+  if (bytes != 0) out.write(reinterpret_cast<const char *>(data_ptr.data_ptr), bytes);
 }
 
 template <typename Scalar>
