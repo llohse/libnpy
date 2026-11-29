@@ -337,3 +337,12 @@ TEST_CASE("Reject empty header fields", "[read]") {
   REQUIRE_THROWS_AS(npy::pyparse::parse_str(""), std::runtime_error);
   REQUIRE_THROWS_AS(npy::pyparse::parse_tuple(" "), std::runtime_error);
 }
+
+TEST_CASE("Parse complete nonnegative shape dimensions", "[read]") {
+  const std::string prefix = "{'descr': '|u1', 'fortran_order': False, 'shape': ";
+  for (const std::string token : {"2x", "1.5", "-1"}) {
+    CAPTURE(token);
+    REQUIRE_THROWS_WITH(npy::parse_header(prefix + "(" + token + ",)}\n"), "invalid shape dimension");
+  }
+  REQUIRE(npy::parse_header(prefix + "( +2 , 0)}\n").shape == npy::shape_t{2, 0});
+}

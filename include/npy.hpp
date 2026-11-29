@@ -138,7 +138,9 @@ const std::unordered_map<std::type_index, dtype_t> dtype_map = {
     {std::type_index(typeid(std::complex<long double>)), {host_endian_char, 'c', sizeof(std::complex<long double>)}}};
 
 // helpers
-inline bool is_digits(const std::string &str) { return std::all_of(str.begin(), str.end(), ::isdigit); }
+inline bool is_digits(const std::string &str) {
+  return !str.empty() && std::all_of(str.begin(), str.end(), [](char c) { return c >= '0' && c <= '9'; });
+}
 
 template <typename T, size_t N>
 inline bool in_array(T val, const std::array<T, N> &arr) {
@@ -368,9 +370,11 @@ inline header_t parse_header(std::string header) {
   auto shape_v = npy::pyparse::parse_tuple(shape_s);
 
   shape_t shape;
-  for (auto item : shape_v) {
-    auto dim = static_cast<ndarray_len_t>(std::stoul(item));
-    shape.push_back(dim);
+  for (const auto &item : shape_v) {
+    auto token = pyparse::trim(item);
+    if (!token.empty() && token.front() == '+') token.erase(0, 1);
+    if (!is_digits(token)) throw std::runtime_error("invalid shape dimension");
+    shape.push_back(std::stoul(token));
   }
 
   return {dtype, fortran_order, shape};
