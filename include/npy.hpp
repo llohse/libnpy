@@ -167,9 +167,10 @@ inline dtype_t parse_descr(std::string typestring) {
   if (!is_digits(itemsize_s)) {
     throw std::runtime_error("invalid typestring (itemsize)");
   }
-  unsigned int itemsize = std::stoul(itemsize_s);
+  const auto itemsize = std::stoul(itemsize_s);
+  if (itemsize > std::numeric_limits<unsigned int>::max()) throw std::out_of_range("dtype itemsize out of range");
 
-  return {byteorder_c, kind_c, itemsize};
+  return {byteorder_c, kind_c, static_cast<unsigned int>(itemsize)};
 }
 
 namespace pyparse {

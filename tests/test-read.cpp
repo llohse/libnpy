@@ -346,3 +346,10 @@ TEST_CASE("Parse complete nonnegative shape dimensions", "[read]") {
   }
   REQUIRE(npy::parse_header(prefix + "( +2 , 0)}\n").shape == npy::shape_t{2, 0});
 }
+
+TEST_CASE("Reject dtype item sizes that do not fit", "[read]") {
+  const auto limit = std::numeric_limits<unsigned int>::max();
+  const auto descriptor = "|u" + std::to_string(limit);
+  REQUIRE(npy::parse_descr(descriptor).itemsize == limit);
+  REQUIRE_THROWS_AS(npy::parse_descr(descriptor + "0"), std::out_of_range);
+}
