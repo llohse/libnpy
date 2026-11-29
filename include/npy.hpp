@@ -220,34 +220,24 @@ inline std::unordered_map<std::string, std::string> parse_dict(std::string in, c
 
   std::vector<std::pair<std::size_t, std::string>> positions;
 
-  for (auto const &value : keys) {
-    std::size_t pos = in.find("'" + value + "'");
+  for (const auto &key : keys) {
+    const auto key_position = in.find("'" + key + "'");
 
-    if (pos == std::string::npos) throw std::runtime_error("Missing '" + value + "' key.");
+    if (key_position == std::string::npos) throw std::runtime_error("Missing '" + key + "' key.");
 
-    std::pair<std::size_t, std::string> position_pair{pos, value};
-    positions.push_back(position_pair);
+    positions.emplace_back(key_position, key);
   }
 
   // sort by position in dict
   std::sort(positions.begin(), positions.end());
 
   for (std::size_t i = 0; i < positions.size(); ++i) {
-    std::string raw_value;
-    std::size_t begin{positions[i].first};
-    std::size_t end{std::string::npos};
+    const auto begin = positions[i].first;
+    const auto end = i + 1 < positions.size() ? positions[i + 1].first : in.size();
+    auto entry = trim(in.substr(begin, end - begin));
+    if (!entry.empty() && entry.back() == ',') entry.pop_back();
 
-    std::string key = positions[i].second;
-
-    if (i + 1 < positions.size()) end = positions[i + 1].first;
-
-    raw_value = in.substr(begin, end - begin);
-
-    raw_value = trim(raw_value);
-
-    if (!raw_value.empty() && raw_value.back() == ',') raw_value.pop_back();
-
-    map[key] = get_value_from_map(raw_value);
+    map[positions[i].second] = get_value_from_map(entry);
   }
 
   return map;
