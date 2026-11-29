@@ -26,6 +26,7 @@
 #include <algorithm>
 #include <array>
 #include <complex>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <fstream>
@@ -56,7 +57,7 @@ const bool big_endian = true;
 const bool big_endian = false;
 #endif
 
-const size_t magic_string_length = 6;
+const std::size_t magic_string_length = 6;
 const std::array<char, magic_string_length> magic_string = {'\x93', 'N', 'U', 'M', 'P', 'Y'};
 
 const char little_endian_char = '<';
@@ -144,7 +145,7 @@ inline bool is_digits(const std::string &str) {
   return !str.empty() && std::all_of(str.begin(), str.end(), [](char c) { return c >= '0' && c <= '9'; });
 }
 
-template <typename T, size_t N>
+template <typename T, std::size_t N>
 inline bool in_array(T val, const std::array<T, N> &arr) {
   return std::find(std::begin(arr), std::end(arr), val) != std::end(arr);
 }
@@ -192,7 +193,7 @@ inline std::string trim(const std::string &str) {
 }
 
 inline std::string get_value_from_map(const std::string &mapstr) {
-  size_t sep_pos = mapstr.find_first_of(":");
+  std::size_t sep_pos = mapstr.find_first_of(":");
   if (sep_pos == std::string::npos) return "";
 
   std::string tmp = mapstr.substr(sep_pos + 1);
@@ -217,24 +218,24 @@ inline std::unordered_map<std::string, std::string> parse_dict(std::string in, c
   else
     throw std::runtime_error("Not a Python dictionary.");
 
-  std::vector<std::pair<size_t, std::string>> positions;
+  std::vector<std::pair<std::size_t, std::string>> positions;
 
   for (auto const &value : keys) {
-    size_t pos = in.find("'" + value + "'");
+    std::size_t pos = in.find("'" + value + "'");
 
     if (pos == std::string::npos) throw std::runtime_error("Missing '" + value + "' key.");
 
-    std::pair<size_t, std::string> position_pair{pos, value};
+    std::pair<std::size_t, std::string> position_pair{pos, value};
     positions.push_back(position_pair);
   }
 
   // sort by position in dict
   std::sort(positions.begin(), positions.end());
 
-  for (size_t i = 0; i < positions.size(); ++i) {
+  for (std::size_t i = 0; i < positions.size(); ++i) {
     std::string raw_value;
-    size_t begin{positions[i].first};
-    size_t end{std::string::npos};
+    std::size_t begin{positions[i].first};
+    std::size_t end{std::string::npos};
 
     std::string key = positions[i].second;
 
@@ -393,14 +394,14 @@ inline std::string write_header_dict(const std::string &descr, bool fortran_orde
 inline void write_header(std::ostream &out, const header_t &header) {
   std::string header_dict = write_header_dict(header.dtype.str(), header.fortran_order, header.shape);
 
-  size_t length = magic_string_length + 2 + 2 + header_dict.length() + 1;
+  std::size_t length = magic_string_length + 2 + 2 + header_dict.length() + 1;
 
   version_t version{1, 0};
   if (length >= 255 * 255) {
     length = magic_string_length + 2 + 4 + header_dict.length() + 1;
     version = {2, 0};
   }
-  size_t padding_len = 16 - length % 16;
+  std::size_t padding_len = 16 - length % 16;
   std::string padding(padding_len, ' ');
 
   // write magic
@@ -525,7 +526,7 @@ inline npy_data<Scalar> read_npy(std::istream &in) {
   data.fortran_order = header.fortran_order;
 
   if (size > data.data.max_size()) throw std::length_error("array too large for destination vector");
-  data.data.resize(static_cast<size_t>(size));
+  data.data.resize(static_cast<std::size_t>(size));
 
   // read the data
   const auto bytes = static_cast<std::streamsize>(sizeof(Scalar) * size);
