@@ -468,9 +468,8 @@ inline std::string read_header(std::istream &istream) {
   }
 
   if (header_length == 0) throw std::runtime_error("invalid empty npy header");
-  auto buf_v = std::vector<char>(header_length);
-  if (!istream.read(buf_v.data(), header_length)) throw std::runtime_error("io error: incomplete npy header");
-  std::string header(buf_v.data(), header_length);
+  std::string header(header_length, '\0');
+  if (!istream.read(&header.front(), header_length)) throw std::runtime_error("io error: incomplete npy header");
 
   return header;
 }
