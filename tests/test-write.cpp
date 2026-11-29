@@ -67,3 +67,22 @@ TEST_CASE("Reject an undersized source vector", "[write]") {
     REQUIRE(contents.str() == "original");
   }
 }
+
+TEST_CASE("A null source pointer is valid only for an empty array", "[write]") {
+  const npy::npy_data_ptr<double> scalar{};
+  std::ostringstream out;
+  REQUIRE_THROWS_WITH(write_npy(out, scalar), "null source buffer");
+  REQUIRE(out.str().empty());
+
+  const std::string filename = "data/null-source.npy";
+  std::ofstream(filename, std::ios::binary) << "original";
+  REQUIRE_THROWS_WITH(write_npy(filename, scalar), "null source buffer");
+  std::ifstream file(filename, std::ios::binary);
+  std::ostringstream contents;
+  contents << file.rdbuf();
+  REQUIRE(contents.str() == "original");
+
+  write_npy(out, npy::npy_data_ptr<double>{nullptr, {0}, false});
+  std::istringstream in(out.str());
+  REQUIRE(npy::read_npy<double>(in).shape == npy::shape_t{0});
+}

@@ -613,17 +613,18 @@ inline void write_npy(const std::string &filename, const npy_data<Scalar> &data)
 template <typename Scalar>
 inline void write_npy(std::ostream &out, const npy_data_ptr<Scalar> &data_ptr) {
   const dtype_t dtype = dtype_map.at(std::type_index(typeid(Scalar)));
+  const auto size = comp_size(data_ptr.shape);
+  if (data_ptr.data_ptr == nullptr && size != 0) throw std::runtime_error("null source buffer");
 
   header_t header{dtype, data_ptr.fortran_order, data_ptr.shape};
   write_header(out, header);
 
-  auto size = static_cast<size_t>(comp_size(data_ptr.shape));
-
-  out.write(reinterpret_cast<const char *>(data_ptr.data_ptr), sizeof(Scalar) * size);
+  if (size != 0) out.write(reinterpret_cast<const char *>(data_ptr.data_ptr), sizeof(Scalar) * size);
 }
 
 template <typename Scalar>
 inline void write_npy(const std::string &filename, const npy_data_ptr<Scalar> &data_ptr) {
+  if (data_ptr.data_ptr == nullptr && comp_size(data_ptr.shape) != 0) throw std::runtime_error("null source buffer");
   std::ofstream stream(filename, std::ofstream::binary);
   if (!stream) {
     throw std::runtime_error("io error: failed to open a file.");
