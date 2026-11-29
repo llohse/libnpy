@@ -1,11 +1,14 @@
-#include <array>
-#include <iostream>
+#include <fstream>
+#include <sstream>
 #include <string>
 #include <vector>
 
 #include "npy.hpp"
 
-int test_save() {
+#define CATCH_CONFIG_MAIN
+#include "catch2/catch.hpp"
+
+TEST_CASE("Write NPY fixtures", "[write]") {
   const std::vector<double> data1{1, 2, 3, 4, 5, 6};
   const std::vector<unsigned long> leshape11{2, 3};
   const std::vector<unsigned long> leshape12{6};
@@ -33,12 +36,25 @@ int test_save() {
 
   const npy::npy_data<double> data31{data3, leshape31, false};
   write_npy("data/out31.npy", data31);
-
-  return 0;
 }
 
-int main() {
-  test_save();
+TEST_CASE("Reject an undersized source vector", "[write]") {
+  const npy::npy_data<double> short_source{{1}, {2}, false};
 
-  return 0;
+  SECTION("Stream stays empty") {
+    std::ostringstream out;
+    REQUIRE_THROWS_WITH(write_npy(out, short_source), "source vector too small");
+    REQUIRE(out.str().empty());
+  }
+
+  SECTION("Existing file keeps its contents") {
+    const std::string filename = "data/existing.npy";
+    std::ofstream(filename, std::ios::binary) << "original";
+    REQUIRE_THROWS_WITH(write_npy(filename, short_source), "source vector too small");
+
+    std::ifstream file(filename, std::ios::binary);
+    std::ostringstream contents;
+    contents << file.rdbuf();
+    REQUIRE(contents.str() == "original");
+  }
 }

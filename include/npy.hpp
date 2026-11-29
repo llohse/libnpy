@@ -585,16 +585,18 @@ inline void write_npy(std::ostream &out, const npy_data<Scalar> &data) {
   //  understood");
   const dtype_t dtype = dtype_map.at(std::type_index(typeid(Scalar)));
 
+  const auto size = comp_size(data.shape);
+  if (size > data.data.size()) throw std::runtime_error("source vector too small");
+
   header_t header{dtype, data.fortran_order, data.shape};
   write_header(out, header);
-
-  auto size = static_cast<size_t>(comp_size(data.shape));
 
   out.write(reinterpret_cast<const char *>(data.data.data()), sizeof(Scalar) * size);
 }
 
 template <typename Scalar>
 inline void write_npy(const std::string &filename, const npy_data<Scalar> &data) {
+  if (comp_size(data.shape) > data.data.size()) throw std::runtime_error("source vector too small");
   std::ofstream stream(filename, std::ofstream::binary);
   if (!stream) {
     throw std::runtime_error("io error: failed to open a file.");
