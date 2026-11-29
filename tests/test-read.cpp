@@ -365,6 +365,12 @@ TEST_CASE("Parse complete nonnegative shape dimensions", "[read]") {
   REQUIRE(npy::parse_header(prefix + "( +2 , 0)}\n").shape == npy::shape_t{2, 0});
 }
 
+TEST_CASE("Accept spaces inside empty and singleton shape tuples", "[read]") {
+  const std::string prefix = "{'descr': '|u1', 'fortran_order': False, 'shape': ";
+  REQUIRE(npy::parse_header(prefix + "(2, )}\n").shape == npy::shape_t{2});
+  REQUIRE(npy::parse_header(prefix + "( )}\n").shape.empty());
+}
+
 TEST_CASE("Reject dtype item sizes that do not fit", "[read]") {
   const auto limit = std::numeric_limits<unsigned int>::max();
   const auto descriptor = "|u" + std::to_string(limit);

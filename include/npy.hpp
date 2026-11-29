@@ -278,7 +278,7 @@ inline std::vector<std::string> parse_tuple(std::string in) {
   else
     throw std::runtime_error("Invalid Python tuple.");
 
-  std::istringstream iss(in);
+  std::istringstream iss(trim(in));
 
   for (std::string token; std::getline(iss, token, separator);) {
     v.push_back(token);
