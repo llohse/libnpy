@@ -603,6 +603,8 @@ inline void write_npy(const std::string &filename, const npy_data<Scalar> &data)
   }
 
   write_npy<Scalar>(stream, data);
+  stream.close();
+  if (!stream) throw std::runtime_error("io error: failed to write npy file");
 }
 
 template <typename Scalar>
@@ -625,6 +627,8 @@ inline void write_npy(const std::string &filename, const npy_data_ptr<Scalar> &d
   }
 
   write_npy<Scalar>(stream, data_ptr);
+  stream.close();
+  if (!stream) throw std::runtime_error("io error: failed to write npy file");
 }
 
 // old interface

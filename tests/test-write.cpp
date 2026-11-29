@@ -8,6 +8,15 @@
 #define CATCH_CONFIG_MAIN
 #include "catch2/catch.hpp"
 
+#ifdef __linux__
+TEST_CASE("Report a buffered file write failure", "[write]") {
+  const npy::npy_data<double> scalar{{1}, {}, false};
+  const npy::npy_data_ptr<double> ptr{scalar.data.data(), {}, false};
+  REQUIRE_THROWS_WITH(write_npy("/dev/full", scalar), "io error: failed to write npy file");
+  REQUIRE_THROWS_WITH(write_npy("/dev/full", ptr), "io error: failed to write npy file");
+}
+#endif
+
 TEST_CASE("Write NPY fixtures", "[write]") {
   const std::vector<double> data1{1, 2, 3, 4, 5, 6};
   const std::vector<unsigned long> leshape11{2, 3};
