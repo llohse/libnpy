@@ -500,6 +500,7 @@ inline header_t read_typed_header(std::istream &in) {
   auto header = parse_header(read_header(in));
   const auto &dtype = dtype_map.at(std::type_index(typeid(Scalar)));
   const auto &file_dtype = header.dtype;
+  // Matching a long double dtype also assumes the file and host use the same floating-point encoding.
   if (file_dtype.tie() == dtype.tie()) return header;
 
   if (file_dtype.kind != dtype.kind || file_dtype.itemsize != dtype.itemsize ||
@@ -539,6 +540,7 @@ inline void copy_swapped_value(std::array<char, N> &buffer, std::size_t offset, 
       sizeof(Scalar) == 2, std::uint16_t,
       typename std::conditional<sizeof(Scalar) == 4, std::uint32_t, std::uint_least64_t>::type>::type;
   if (sizeof(word_type) == sizeof(Scalar) && sizeof(word_type) <= 8) {
+    // Copy through an unsigned word to preserve the scalar's bits and allow native byte-swap instructions.
     word_type word;
     std::memcpy(&word, buffer.data() + offset, sizeof(word));
     word = npy::swap_byte_order(word);
@@ -546,7 +548,7 @@ inline void copy_swapped_value(std::array<char, N> &buffer, std::size_t offset, 
     return;
   }
 
-  // NumPy reverses the entire component, including any padding in an extended-precision value.
+  // Like NumPy, reverse the full component, including any padding in 12- or 16-byte long double values.
   std::reverse(buffer.begin() + offset, buffer.begin() + offset + sizeof(Scalar));
   std::memcpy(&value, buffer.data() + offset, sizeof(Scalar));
 }
