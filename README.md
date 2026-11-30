@@ -19,6 +19,8 @@ It also allows *reading* .npy files, although only a very limited subset of data
  - floating point
  - complex floating point (std::complex<float>, ...)
 
+Files containing `long double` or `std::complex<long double>` require the same floating-point representation on the writing and reading platforms. Two platforms can store these types in the same number of bytes and still represent values differently.
+
 ## Usage
 libnpy is a single-header library for C++14 or later. Use `#include <npy.hpp>` with any of these options.
 
@@ -119,6 +121,8 @@ int main() {
 }
 
 ```
+
+When writing to an existing `std::ostream`, check the stream state after `write_npy` or enable stream exceptions. The caller is responsible for flushing and closing the stream. The filename overloads close the file and throw if the write or close fails.
 
 See `tests/` for further examples.
 

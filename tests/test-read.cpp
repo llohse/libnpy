@@ -285,6 +285,12 @@ TEST_CASE("Read a zero-element array into an empty vector", "[read_into]") {
   REQUIRE(dst.empty());
 }
 
+TEST_CASE("A zero dimension makes the shape empty even after large dimensions", "[read]") {
+  const auto limit = std::numeric_limits<npy::ndarray_len_t>::max();
+  REQUIRE(npy::comp_size({limit, 2, 0}) == 0);
+  REQUIRE_THROWS_WITH(npy::comp_size({limit, 2}), "invalid file format: shape product overflow");
+}
+
 TEST_CASE("Reject an unsuitable vector before writing", "[read_into]") {
   std::vector<float> dst(5, -1);
 
@@ -357,6 +363,12 @@ TEST_CASE("Parse complete nonnegative shape dimensions", "[read]") {
     REQUIRE_THROWS_WITH(npy::parse_header(prefix + "(" + token + ",)}\n"), "invalid shape dimension");
   }
   REQUIRE(npy::parse_header(prefix + "( +2 , 0)}\n").shape == npy::shape_t{2, 0});
+}
+
+TEST_CASE("Accept spaces inside empty and singleton shape tuples", "[read]") {
+  const std::string prefix = "{'descr': '|u1', 'fortran_order': False, 'shape': ";
+  REQUIRE(npy::parse_header(prefix + "(2, )}\n").shape == npy::shape_t{2});
+  REQUIRE(npy::parse_header(prefix + "( )}\n").shape.empty());
 }
 
 TEST_CASE("Reject dtype item sizes that do not fit", "[read]") {

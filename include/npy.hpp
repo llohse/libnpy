@@ -278,7 +278,7 @@ inline std::vector<std::string> parse_tuple(std::string in) {
   else
     throw std::runtime_error("Invalid Python tuple.");
 
-  std::istringstream iss(in);
+  std::istringstream iss(trim(in));
 
   for (std::string token; std::getline(iss, token, separator);) {
     v.push_back(token);
@@ -466,11 +466,13 @@ inline std::string read_header(std::istream &istream) {
 }
 
 inline ndarray_len_t comp_size(const shape_t &shape) {
+  if (std::find(shape.begin(), shape.end(), ndarray_len_t{0}) != shape.end()) return 0;
+
   ndarray_len_t size = 1;
   for (ndarray_len_t i : shape) {
     // Reject overflow of the shape product (CWE-190): a wrapped product yields a
     // silent undersized buffer or a giant allocation downstream.
-    if (i != 0 && size > std::numeric_limits<ndarray_len_t>::max() / i)
+    if (size > std::numeric_limits<ndarray_len_t>::max() / i)
       throw std::runtime_error("invalid file format: shape product overflow");
     size *= i;
   }
@@ -512,12 +514,12 @@ inline std::streamsize checked_payload_bytes(std::uintmax_t count) {
 }
 
 template <typename Scalar>
-inline npy_data<Scalar> read_npy(std::istream &in) {
-  const auto header = npy::read_typed_header<Scalar>(in);
-
+inline npy_data<Scalar> read_npy_payload(std::istream &in, const header_t &header,
+                                         std::streamoff remaining_bytes = -1) {
   // compute the data size based on the shape
   const std::uintmax_t size = comp_size(header.shape);
   const auto bytes = npy::checked_payload_bytes<Scalar>(size);
+  if (remaining_bytes >= 0 && bytes > remaining_bytes) throw std::runtime_error("io error: incomplete npy payload");
 
   npy_data<Scalar> data;
 
@@ -533,6 +535,11 @@ inline npy_data<Scalar> read_npy(std::istream &in) {
   }
 
   return data;
+}
+
+template <typename Scalar>
+inline npy_data<Scalar> read_npy(std::istream &in) {
+  return npy::read_npy_payload<Scalar>(in, npy::read_typed_header<Scalar>(in));
 }
 
 // Read in file order into the first elements of dst. A short read may partially update dst.
@@ -562,7 +569,20 @@ inline npy_data<Scalar> read_npy(const std::string &filename) {
     throw std::runtime_error("io error: failed to open a file.");
   }
 
-  return read_npy<Scalar>(stream);
+  const auto header = npy::read_typed_header<Scalar>(stream);
+  const auto unknown_position = std::streampos{-1};
+  const auto payload_start = stream.tellg();
+  // A negative length leaves payload validation to the read itself.
+  std::streamoff remaining_bytes = -1;
+  if (payload_start != unknown_position) {
+    stream.seekg(0, std::ios::end);
+    const auto end = stream.tellg();
+    stream.clear();
+    stream.seekg(payload_start);
+    if (!stream) throw std::runtime_error("io error: failed to restore npy payload position");
+    if (end != unknown_position) remaining_bytes = std::max<std::streamoff>(0, end - payload_start);
+  }
+  return npy::read_npy_payload<Scalar>(stream, header, remaining_bytes);
 }
 
 template <typename Scalar, typename Allocator>
