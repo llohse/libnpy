@@ -426,12 +426,12 @@ inline std::string read_header(std::istream &istream) {
   // check magic bytes an version number
   version_t version = read_magic(istream);
 
-  uint32_t header_length = 0;
+  std::uint32_t header_length = 0;
   if (version == version_t{1, 0}) {
     std::array<uint8_t, 2> header_len_le16{};
     if (!istream.read(reinterpret_cast<char *>(header_len_le16.data()), 2))
       throw std::runtime_error("io error: incomplete npy header length");
-    header_length = (header_len_le16[0] << 0) | (header_len_le16[1] << 8);
+    header_length = std::uint32_t{header_len_le16[0]} | (std::uint32_t{header_len_le16[1]} << 8);
 
     if ((magic_string_length + 2 + 2 + header_length) % 16 != 0) {
       // TODO(llohse): display warning
@@ -441,8 +441,8 @@ inline std::string read_header(std::istream &istream) {
     if (!istream.read(reinterpret_cast<char *>(header_len_le32.data()), 4))
       throw std::runtime_error("io error: incomplete npy header length");
 
-    header_length =
-        (header_len_le32[0] << 0) | (header_len_le32[1] << 8) | (header_len_le32[2] << 16) | (header_len_le32[3] << 24);
+    header_length = std::uint32_t{header_len_le32[0]} | (std::uint32_t{header_len_le32[1]} << 8) |
+                    (std::uint32_t{header_len_le32[2]} << 16) | (std::uint32_t{header_len_le32[3]} << 24);
 
     if ((magic_string_length + 2 + 4 + header_length) % 16 != 0) {
       // TODO(llohse): display warning
@@ -455,14 +455,16 @@ inline std::string read_header(std::istream &istream) {
   // declare header_length up to 4 GiB (v2 u32), forcing a huge allocation (DoS). The cap
   // is generous (well above any real header, which is at most a few hundred KB even for
   // large structured dtypes) so legitimate v1 and v2 files are unaffected; tune as needed.
-  static const uint32_t max_header_length = 16u * 1024u * 1024u;
-  if (header_length > max_header_length) {
+  constexpr std::uint32_t max_header_length = std::uint32_t{16} * 1024 * 1024;
+  if (header_length > max_header_length || header_length > std::numeric_limits<std::size_t>::max() ||
+      header_length > static_cast<std::uintmax_t>(std::numeric_limits<std::streamsize>::max())) {
     throw std::runtime_error("invalid file format: header_length exceeds maximum");
   }
 
   if (header_length == 0) throw std::runtime_error("invalid empty npy header");
-  std::string header(header_length, '\0');
-  if (!istream.read(&header.front(), header_length)) throw std::runtime_error("io error: incomplete npy header");
+  std::string header(static_cast<std::size_t>(header_length), '\0');
+  if (!istream.read(&header.front(), static_cast<std::streamsize>(header_length)))
+    throw std::runtime_error("io error: incomplete npy header");
 
   return header;
 }
