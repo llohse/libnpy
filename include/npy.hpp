@@ -497,8 +497,15 @@ struct npy_data_ptr {
 template <typename Scalar>
 inline header_t read_typed_header(std::istream &in) {
   auto header = parse_header(read_header(in));
-  const auto &dtype = dtype_map.at(std::type_index(typeid(Scalar)));
-  if (header.dtype.tie() != dtype.tie()) {
+  const auto &type = typeid(Scalar);
+  const auto &dtype = dtype_map.at(std::type_index(type));
+  const auto &file_dtype = header.dtype;
+  if (file_dtype.tie() == dtype.tie()) return header;
+
+  // Extended-precision floating-point encodings can differ even at the same item size.
+  if (file_dtype.kind != dtype.kind || file_dtype.itemsize != dtype.itemsize ||
+      file_dtype.byteorder == no_endian_char || dtype.byteorder == no_endian_char || type == typeid(long double) ||
+      type == typeid(std::complex<long double>)) {
     throw std::runtime_error("formatting error: typestrings not matching");
   }
   return header;
@@ -511,6 +518,47 @@ inline std::streamsize checked_payload_bytes(std::uintmax_t count) {
     throw std::runtime_error("array too large for a single stream operation");
   }
   return static_cast<std::streamsize>(count * sizeof(Scalar));
+}
+
+template <typename Scalar, std::size_t N>
+inline void copy_swapped_value(std::array<char, N> &buffer, std::size_t offset, Scalar &value) {
+  std::reverse(buffer.begin() + offset, buffer.begin() + offset + sizeof(Scalar));
+  std::memcpy(&value, buffer.data() + offset, sizeof(Scalar));
+}
+
+template <typename Scalar, std::size_t N>
+inline void copy_swapped_value(std::array<char, N> &buffer, std::size_t offset, std::complex<Scalar> &value) {
+  Scalar real{};
+  Scalar imag{};
+  npy::copy_swapped_value(buffer, offset, real);
+  npy::copy_swapped_value(buffer, offset + sizeof(Scalar), imag);
+  value = {real, imag};
+}
+
+constexpr std::size_t opposite_endian_buffer_bytes = 1024;
+
+template <typename Scalar, typename Allocator>
+inline void read_array_payload(std::istream &in, const dtype_t &dtype, std::vector<Scalar, Allocator> &dst,
+                               std::streamsize bytes) {
+  if (bytes == 0) return;
+  if (sizeof(Scalar) == 1 || dtype.byteorder == host_endian_char || dtype.byteorder == no_endian_char) {
+    if (!in.read(reinterpret_cast<char *>(dst.data()), bytes))
+      throw std::runtime_error("io error: incomplete npy payload");
+    return;
+  }
+
+  constexpr auto elements_per_chunk = std::max<std::size_t>(1, opposite_endian_buffer_bytes / sizeof(Scalar));
+  std::array<char, elements_per_chunk * sizeof(Scalar)> buffer;
+  auto element = dst.begin();
+  while (bytes > 0) {
+    const auto chunk_bytes = std::min(bytes, static_cast<std::streamsize>(buffer.size()));
+    if (!in.read(buffer.data(), chunk_bytes)) throw std::runtime_error("io error: incomplete npy payload");
+    for (std::size_t offset = 0; offset < static_cast<std::size_t>(chunk_bytes); offset += sizeof(Scalar)) {
+      npy::copy_swapped_value(buffer, offset, *element);
+      ++element;
+    }
+    bytes -= chunk_bytes;
+  }
 }
 
 template <typename Scalar>
@@ -529,11 +577,7 @@ inline npy_data<Scalar> read_npy_payload(std::istream &in, const header_t &heade
   if (size > data.data.max_size()) throw std::length_error("array too large for destination vector");
   data.data.resize(static_cast<std::size_t>(size));
 
-  // read the data
-  if (bytes != 0 && !in.read(reinterpret_cast<char *>(data.data.data()), bytes)) {
-    throw std::runtime_error("io error: incomplete npy payload");
-  }
-
+  npy::read_array_payload(in, header.dtype, data.data, bytes);
   return data;
 }
 
@@ -551,14 +595,8 @@ inline header_t read_npy_into(std::istream &in, std::vector<Scalar, Allocator> &
   if (count > dst.size()) {
     throw std::runtime_error("destination vector too small");
   }
-  if (count == 0) {
-    return header;
-  }
-
   const auto bytes = npy::checked_payload_bytes<Scalar>(count);
-  if (!in.read(reinterpret_cast<char *>(dst.data()), bytes)) {
-    throw std::runtime_error("io error: incomplete npy payload");
-  }
+  npy::read_array_payload(in, header.dtype, dst, bytes);
   return header;
 }
 

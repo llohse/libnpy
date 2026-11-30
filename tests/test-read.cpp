@@ -255,6 +255,42 @@ TEST_CASE("Load _empty_ single precision data with wrong data type", "[read]") {
                       "formatting error: typestrings not matching");
 }
 
+TEST_CASE("Read opposite-endian integers and floats", "[read]") {
+  const std::string suffix = npy::big_endian ? "_le.npy" : "_be.npy";
+  const auto integers = "data/endian_i4" + suffix;
+  std::vector<std::int32_t> expected;
+  for (std::int32_t value = -256; value <= 256; ++value) expected.push_back(value);
+  REQUIRE(npy::read_npy<std::int32_t>(integers).data == expected);
+  REQUIRE_THROWS_WITH(npy::read_npy<float>(integers), "formatting error: typestrings not matching");
+
+  std::ifstream floating_point("data/endian_f8" + suffix, std::ios::binary);
+  REQUIRE(npy::read_npy<double>(floating_point).data == std::vector<double>{1.5, -2.25});
+}
+
+TEST_CASE("Read opposite-endian complex data into an existing vector", "[read_into]") {
+  const std::string filename = npy::big_endian ? "data/endian_c8_le.npy" : "data/endian_c8_be.npy";
+  std::vector<std::complex<float>> dst(3, {8, 9});
+  npy::header_t header{};
+  SECTION("Filename") { header = npy::read_npy_into(filename, dst); }
+  SECTION("Stream") {
+    std::ifstream in(filename, std::ios::binary);
+    header = npy::read_npy_into(in, dst);
+  }
+
+  REQUIRE(header.dtype.byteorder == (npy::big_endian ? '<' : '>'));
+  REQUIRE(header.shape == npy::shape_t{2});
+  REQUIRE(dst == std::vector<std::complex<float>>{{1.5f, -2.25f}, {-3.5f, 4.25f}, {8, 9}});
+}
+
+TEMPLATE_TEST_CASE("Reject opposite-endian extended precision", "[read]", long double, std::complex<long double>) {
+  auto dtype = npy::dtype_map.at(typeid(TestType));
+  dtype.byteorder = npy::big_endian ? '<' : '>';
+  std::ostringstream out;
+  npy::write_header(out, {dtype, false, {0}});
+  std::istringstream in(out.str());
+  REQUIRE_THROWS_WITH(npy::read_npy<TestType>(in), "formatting error: typestrings not matching");
+}
+
 TEST_CASE("Read a file into an oversized vector", "[read_into]") {
   std::vector<float> dst(8, -1);
   const auto *storage = dst.data();

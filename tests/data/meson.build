@@ -1,4 +1,7 @@
 datafiles = ['bool.npy', 'bool_t.npy', 'matrix_f4_v2.npy']
+foreach dtype : ['i4', 'f8', 'c8']
+    datafiles += ['endian_' + dtype + '_le.npy', 'endian_' + dtype + '_be.npy']
+endforeach
 foreach dtype : ['f4', 'f8', 'i1', 'i2', 'i4', 'i8', 'u1', 'u2', 'u4', 'u8', 'c8', 'c16']
     foreach category : ['matrix', 'empty', 'scalar']
         stem = category + '_' + dtype
