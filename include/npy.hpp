@@ -496,18 +496,15 @@ struct npy_data_ptr {
 };
 
 template <typename Scalar>
-inline header_t read_typed_header(std::istream &in) {
-  auto header = parse_header(read_header(in));
+inline void validate_read_dtype(const dtype_t &file_dtype) {
   const auto &dtype = dtype_map.at(std::type_index(typeid(Scalar)));
-  const auto &file_dtype = header.dtype;
   // Matching a long double dtype also assumes the file and host use the same floating-point encoding.
-  if (file_dtype.tie() == dtype.tie()) return header;
+  if (file_dtype.tie() == dtype.tie()) return;
 
-  if (file_dtype.kind != dtype.kind || file_dtype.itemsize != dtype.itemsize ||
-      file_dtype.byteorder == no_endian_char || dtype.byteorder == no_endian_char) {
+  if (file_dtype.kind != dtype.kind || file_dtype.itemsize != dtype.itemsize || dtype.byteorder == no_endian_char ||
+      (file_dtype.byteorder != little_endian_char && file_dtype.byteorder != big_endian_char)) {
     throw std::runtime_error("formatting error: typestrings not matching");
   }
-  return header;
 }
 
 template <typename Scalar>
@@ -610,13 +607,16 @@ inline npy_data<Scalar> read_npy_payload(std::istream &in, const header_t &heade
 
 template <typename Scalar>
 inline npy_data<Scalar> read_npy(std::istream &in) {
-  return npy::read_npy_payload<Scalar>(in, npy::read_typed_header<Scalar>(in));
+  const auto header = npy::parse_header(npy::read_header(in));
+  npy::validate_read_dtype<Scalar>(header.dtype);
+  return npy::read_npy_payload<Scalar>(in, header);
 }
 
 // Read in file order into the first elements of dst. A short read may partially update dst.
 template <typename Scalar, typename Allocator>
 inline header_t read_npy_into(std::istream &in, std::vector<Scalar, Allocator> &dst) {
-  auto header = npy::read_typed_header<Scalar>(in);
+  auto header = npy::parse_header(npy::read_header(in));
+  npy::validate_read_dtype<Scalar>(header.dtype);
 
   const std::uintmax_t count = comp_size(header.shape);
   if (count > dst.size()) {
@@ -634,7 +634,8 @@ inline npy_data<Scalar> read_npy(const std::string &filename) {
     throw std::runtime_error("io error: failed to open a file.");
   }
 
-  const auto header = npy::read_typed_header<Scalar>(stream);
+  const auto header = npy::parse_header(npy::read_header(stream));
+  npy::validate_read_dtype<Scalar>(header.dtype);
   const auto unknown_position = std::streampos{-1};
   const auto payload_start = stream.tellg();
   // A negative length leaves payload validation to the read itself.
