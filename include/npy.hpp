@@ -595,6 +595,7 @@ inline npy_data<Scalar> read_npy_payload(std::istream &in, const header_t &heade
   // compute the data size based on the shape
   const std::uintmax_t size = comp_size(header.shape);
   const auto bytes = npy::checked_payload_bytes<Scalar>(size);
+  // Reject truncated files before allocating space for the claimed payload.
   if (remaining_bytes >= 0 && bytes > remaining_bytes) throw std::runtime_error("io error: incomplete npy payload");
 
   npy_data<Scalar> data;
@@ -631,6 +632,23 @@ inline header_t read_npy_into(std::istream &in, std::vector<Scalar, Allocator> &
   return header;
 }
 
+// Return -1 if the remaining length cannot be measured.
+inline std::streamoff remaining_file_bytes(std::ifstream &stream) {
+  const auto unknown_position = std::streampos{-1};
+  const auto start = stream.tellg();
+  if (start == unknown_position) return -1;
+
+  std::streamoff remaining_bytes = -1;
+  if (stream.seekg(0, std::ios::end)) {
+    const auto end = stream.tellg();
+    if (end != unknown_position) remaining_bytes = std::max<std::streamoff>(0, end - start);
+  }
+
+  if (!stream) stream.clear();
+  if (!stream.seekg(start)) throw std::runtime_error("io error: failed to restore npy payload position");
+  return remaining_bytes;
+}
+
 template <typename Scalar>
 inline npy_data<Scalar> read_npy(const std::string &filename) {
   std::ifstream stream(filename, std::ifstream::binary);
@@ -640,19 +658,7 @@ inline npy_data<Scalar> read_npy(const std::string &filename) {
 
   const auto header = npy::parse_header(npy::read_header(stream));
   npy::validate_read_dtype<Scalar>(header.dtype);
-  const auto unknown_position = std::streampos{-1};
-  const auto payload_start = stream.tellg();
-  // A negative length leaves payload validation to the read itself.
-  std::streamoff remaining_bytes = -1;
-  if (payload_start != unknown_position) {
-    stream.seekg(0, std::ios::end);
-    const auto end = stream.tellg();
-    stream.clear();
-    stream.seekg(payload_start);
-    if (!stream) throw std::runtime_error("io error: failed to restore npy payload position");
-    if (end != unknown_position) remaining_bytes = std::max<std::streamoff>(0, end - payload_start);
-  }
-  return npy::read_npy_payload<Scalar>(stream, header, remaining_bytes);
+  return npy::read_npy_payload<Scalar>(stream, header, npy::remaining_file_bytes(stream));
 }
 
 template <typename Scalar, typename Allocator>
