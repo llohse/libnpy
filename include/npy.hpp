@@ -403,17 +403,17 @@ inline void write_header(std::ostream &out, const header_t &header) {
 
   // write header length
   if (version == version_t{1, 0}) {
-    auto header_len = static_cast<uint16_t>(header_dict.length() + padding.length() + 1);
+    auto header_len = static_cast<std::uint16_t>(header_dict.length() + padding.length() + 1);
 
-    std::array<uint8_t, 2> header_len_le16{static_cast<uint8_t>((header_len >> 0) & 0xff),
-                                           static_cast<uint8_t>((header_len >> 8) & 0xff)};
+    std::array<std::uint8_t, 2> header_len_le16{static_cast<std::uint8_t>((header_len >> 0) & 0xff),
+                                                static_cast<std::uint8_t>((header_len >> 8) & 0xff)};
     out.write(reinterpret_cast<char *>(header_len_le16.data()), 2);
   } else {
-    auto header_len = static_cast<uint32_t>(header_dict.length() + padding.length() + 1);
+    auto header_len = static_cast<std::uint32_t>(header_dict.length() + padding.length() + 1);
 
-    std::array<uint8_t, 4> header_len_le32{
-        static_cast<uint8_t>((header_len >> 0) & 0xff), static_cast<uint8_t>((header_len >> 8) & 0xff),
-        static_cast<uint8_t>((header_len >> 16) & 0xff), static_cast<uint8_t>((header_len >> 24) & 0xff)};
+    std::array<std::uint8_t, 4> header_len_le32{
+        static_cast<std::uint8_t>((header_len >> 0) & 0xff), static_cast<std::uint8_t>((header_len >> 8) & 0xff),
+        static_cast<std::uint8_t>((header_len >> 16) & 0xff), static_cast<std::uint8_t>((header_len >> 24) & 0xff)};
     out.write(reinterpret_cast<char *>(header_len_le32.data()), 4);
   }
 
@@ -428,7 +428,7 @@ inline std::string read_header(std::istream &istream) {
 
   std::uint32_t header_length = 0;
   if (version == version_t{1, 0}) {
-    std::array<uint8_t, 2> header_len_le16{};
+    std::array<std::uint8_t, 2> header_len_le16{};
     if (!istream.read(reinterpret_cast<char *>(header_len_le16.data()), 2))
       throw std::runtime_error("io error: incomplete npy header length");
     header_length = std::uint32_t{header_len_le16[0]} | (std::uint32_t{header_len_le16[1]} << 8);
@@ -437,7 +437,7 @@ inline std::string read_header(std::istream &istream) {
       // TODO(llohse): display warning
     }
   } else if (version == version_t{2, 0}) {
-    std::array<uint8_t, 4> header_len_le32{};
+    std::array<std::uint8_t, 4> header_len_le32{};
     if (!istream.read(reinterpret_cast<char *>(header_len_le32.data()), 4))
       throw std::runtime_error("io error: incomplete npy header length");
 
