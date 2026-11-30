@@ -50,7 +50,9 @@ namespace npy {
    If your compiler does not define these per default, you may want to define
    one of these constants manually.
    Defaults to little endian order. */
-#if defined(__BYTE_ORDER) && __BYTE_ORDER == __BIG_ENDIAN || defined(__BIG_ENDIAN__) || defined(__ARMEB__) || \
+#if defined(__BYTE_ORDER__) && defined(__ORDER_BIG_ENDIAN__)
+const bool big_endian = __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__;
+#elif defined(__BYTE_ORDER) && __BYTE_ORDER == __BIG_ENDIAN || defined(__BIG_ENDIAN__) || defined(__ARMEB__) || \
     defined(__THUMBEB__) || defined(__AARCH64EB__) || defined(_MIBSEB) || defined(__MIBSEB) || defined(__MIBSEB__)
 const bool big_endian = true;
 #else
