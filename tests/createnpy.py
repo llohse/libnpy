@@ -25,7 +25,8 @@ for d in dtypes:
     numpy.save(outdir / f"{data_name}_{d}_t.npy", a.T)
 
 for suffix, order in (("le", "<"), ("be", ">")):
-  numpy.save(outdir / f"endian_i4_{suffix}.npy", numpy.arange(-256, 257, dtype=order + "i4"))
+  for dtype in ("i2", "i4"):
+    numpy.save(outdir / f"endian_{dtype}_{suffix}.npy", numpy.arange(-256, 257, dtype=order + dtype))
   numpy.save(outdir / f"endian_f8_{suffix}.npy", numpy.array([1.5, -2.25], dtype=order + "f8"))
   numpy.save(outdir / f"endian_c8_{suffix}.npy", numpy.array([1.5 - 2.25j, -3.5 + 4.25j], dtype=order + "c8"))
 

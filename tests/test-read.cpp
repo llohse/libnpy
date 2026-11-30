@@ -2,6 +2,7 @@
 #include <array>
 #include <complex>
 #include <cstdint>
+#include <cstring>
 #include <fstream>
 #include <iostream>
 #include <limits>
@@ -260,6 +261,8 @@ TEST_CASE("Read opposite-endian integers and floats", "[read]") {
   const auto integers = "data/endian_i4" + suffix;
   std::vector<std::int32_t> expected;
   for (std::int32_t value = -256; value <= 256; ++value) expected.push_back(value);
+  const std::vector<std::int16_t> expected_i2(expected.begin(), expected.end());
+  REQUIRE(npy::read_npy<std::int16_t>("data/endian_i2" + suffix).data == expected_i2);
   REQUIRE(npy::read_npy<std::int32_t>(integers).data == expected);
   REQUIRE_THROWS_WITH(npy::read_npy<float>(integers), "formatting error: typestrings not matching");
 
@@ -282,13 +285,27 @@ TEST_CASE("Read opposite-endian complex data into an existing vector", "[read_in
   REQUIRE(dst == std::vector<std::complex<float>>{{1.5f, -2.25f}, {-3.5f, 4.25f}, {8, 9}});
 }
 
-TEMPLATE_TEST_CASE("Reject opposite-endian extended precision", "[read]", long double, std::complex<long double>) {
+TEMPLATE_TEST_CASE("Read opposite-endian extended precision", "[read][read_into]", long double,
+                   std::complex<long double>) {
+  const std::vector<TestType> expected{TestType{1.0L + std::numeric_limits<long double>::epsilon()}, TestType{-2.25L}};
   auto dtype = npy::dtype_map.at(typeid(TestType));
   dtype.byteorder = npy::big_endian ? '<' : '>';
   std::ostringstream out;
-  npy::write_header(out, {dtype, false, {0}});
+  npy::write_header(out, {dtype, false, {2}});
+  std::array<char, 2 * sizeof(TestType)> payload;
+  std::memcpy(payload.data(), expected.data(), payload.size());
+  for (std::size_t offset = 0; offset < payload.size(); offset += sizeof(long double)) {
+    std::reverse(payload.begin() + offset, payload.begin() + offset + sizeof(long double));
+  }
+  out.write(payload.data(), payload.size());
+
   std::istringstream in(out.str());
-  REQUIRE_THROWS_WITH(npy::read_npy<TestType>(in), "formatting error: typestrings not matching");
+  REQUIRE(npy::read_npy<TestType>(in).data == expected);
+
+  std::istringstream into(out.str());
+  std::vector<TestType> dst(3, TestType{42.0L});
+  REQUIRE(npy::read_npy_into(into, dst).dtype.byteorder == dtype.byteorder);
+  REQUIRE(dst == std::vector<TestType>{expected[0], expected[1], TestType{42.0L}});
 }
 
 TEST_CASE("Read a file into an oversized vector", "[read_into]") {

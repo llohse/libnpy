@@ -38,6 +38,7 @@
 #include <stdexcept>
 #include <string>
 #include <tuple>
+#include <type_traits>
 #include <typeindex>
 #include <typeinfo>
 #include <unordered_map>
@@ -497,15 +498,12 @@ struct npy_data_ptr {
 template <typename Scalar>
 inline header_t read_typed_header(std::istream &in) {
   auto header = parse_header(read_header(in));
-  const auto &type = typeid(Scalar);
-  const auto &dtype = dtype_map.at(std::type_index(type));
+  const auto &dtype = dtype_map.at(std::type_index(typeid(Scalar)));
   const auto &file_dtype = header.dtype;
   if (file_dtype.tie() == dtype.tie()) return header;
 
-  // Extended-precision floating-point encodings can differ even at the same item size.
   if (file_dtype.kind != dtype.kind || file_dtype.itemsize != dtype.itemsize ||
-      file_dtype.byteorder == no_endian_char || dtype.byteorder == no_endian_char || type == typeid(long double) ||
-      type == typeid(std::complex<long double>)) {
+      file_dtype.byteorder == no_endian_char || dtype.byteorder == no_endian_char) {
     throw std::runtime_error("formatting error: typestrings not matching");
   }
   return header;
@@ -520,8 +518,35 @@ inline std::streamsize checked_payload_bytes(std::uintmax_t count) {
   return static_cast<std::streamsize>(count * sizeof(Scalar));
 }
 
+inline std::uint16_t swap_byte_order(std::uint16_t word) {
+  return static_cast<std::uint16_t>((word >> 8) | ((word & 0x00ffu) << 8));
+}
+
+inline std::uint32_t swap_byte_order(std::uint32_t word) {
+  return ((word & 0x000000ffu) << 24) | ((word & 0x0000ff00u) << 8) | ((word & 0x00ff0000u) >> 8) | (word >> 24);
+}
+
+inline std::uint_least64_t swap_byte_order(std::uint_least64_t word) {
+  return ((word & 0x00000000000000ffULL) << 56) | ((word & 0x000000000000ff00ULL) << 40) |
+         ((word & 0x0000000000ff0000ULL) << 24) | ((word & 0x00000000ff000000ULL) << 8) |
+         ((word & 0x000000ff00000000ULL) >> 8) | ((word & 0x0000ff0000000000ULL) >> 24) |
+         ((word & 0x00ff000000000000ULL) >> 40) | (word >> 56);
+}
+
 template <typename Scalar, std::size_t N>
 inline void copy_swapped_value(std::array<char, N> &buffer, std::size_t offset, Scalar &value) {
+  using word_type = typename std::conditional<
+      sizeof(Scalar) == 2, std::uint16_t,
+      typename std::conditional<sizeof(Scalar) == 4, std::uint32_t, std::uint_least64_t>::type>::type;
+  if (sizeof(word_type) == sizeof(Scalar) && sizeof(word_type) <= 8) {
+    word_type word;
+    std::memcpy(&word, buffer.data() + offset, sizeof(word));
+    word = npy::swap_byte_order(word);
+    std::memcpy(&value, &word, sizeof(word));
+    return;
+  }
+
+  // NumPy reverses the entire component, including any padding in an extended-precision value.
   std::reverse(buffer.begin() + offset, buffer.begin() + offset + sizeof(Scalar));
   std::memcpy(&value, buffer.data() + offset, sizeof(Scalar));
 }
