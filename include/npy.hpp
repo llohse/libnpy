@@ -83,6 +83,7 @@ struct dtype_t {
   char kind;
   unsigned int itemsize;
 
+  /// @brief Format the dtype as an `.npy` descriptor string.
   inline std::string str() const {
     std::ostringstream ss;
     ss.imbue(std::locale::classic());
@@ -90,6 +91,7 @@ struct dtype_t {
     return ss.str();
   }
 
+  /// @brief Return the byte order, kind, and item size as a tuple for comparisons.
   inline std::tuple<const char, const char, const unsigned int> tie() const {
     return std::tie(byteorder, kind, itemsize);
   }
@@ -154,6 +156,7 @@ inline bool in_array(T val, const std::array<T, N> &arr) {
   return std::find(std::begin(arr), std::end(arr), val) != std::end(arr);
 }
 
+/// @brief Parse a scalar dtype descriptor such as `<f8`.
 inline dtype_t parse_descr(std::string typestring) {
   if (typestring.length() < 3) {
     throw std::runtime_error("invalid typestring (length)");
@@ -320,6 +323,8 @@ inline std::string write_boolean(bool b) {
 
 }  // namespace pyparse
 
+/// @brief Parse raw header text into the file dtype, shape, and storage order.
+/// @param header Raw header text, including its final newline.
 inline header_t parse_header(std::string header) {
   /*
      The first 6 bytes are a magic string: exactly "x93NUMPY".
@@ -386,6 +391,8 @@ inline std::string write_header_dict(const std::string &descr, bool fortran_orde
   return "{'descr': '" + descr + "', 'fortran_order': " + s_fortran_order + ", 'shape': " + shape_s + ", }";
 }
 
+/// @brief Write the magic bytes, version, and header for a `.npy` array to a binary stream.
+/// @note The caller writes the payload. Check the stream state or enable stream exceptions.
 inline void write_header(std::ostream &out, const header_t &header) {
   std::string header_dict = write_header_dict(header.dtype.str(), header.fortran_order, header.shape);
 
@@ -423,6 +430,8 @@ inline void write_header(std::ostream &out, const header_t &header) {
   out.put('\n');
 }
 
+/// @brief Read the raw header text from a binary `.npy` stream.
+/// @note On success, the stream is positioned at the payload.
 inline std::string read_header(std::istream &istream) {
   // check magic bytes an version number
   version_t version = read_magic(istream);
@@ -470,6 +479,9 @@ inline std::string read_header(std::istream &istream) {
   return header;
 }
 
+/// @brief Return the number of array elements described by a shape.
+/// @return The shape product, with one for an empty shape and zero for any zero dimension.
+/// @throws std::runtime_error If the shape product overflows.
 inline ndarray_len_t comp_size(const shape_t &shape) {
   if (std::find(shape.begin(), shape.end(), ndarray_len_t{0}) != shape.end()) return 0;
 
@@ -610,6 +622,9 @@ inline npy_data<Scalar> read_npy_payload(std::istream &in, const header_t &heade
   return data;
 }
 
+/// @brief Read an array from an open binary stream into a new vector.
+/// @tparam Scalar Element type matching the file's dtype kind and size.
+/// @return Values in file order and native byte order, with their shape and storage order.
 template <typename Scalar>
 inline npy_data<Scalar> read_npy(std::istream &in) {
   const auto header = npy::parse_header(npy::read_header(in));
@@ -617,7 +632,10 @@ inline npy_data<Scalar> read_npy(std::istream &in) {
   return npy::read_npy_payload<Scalar>(in, header);
 }
 
-// Read in file order into the first elements of dst. A short read may partially update dst.
+/// @brief Read an array from a binary stream into the first elements of an existing vector.
+/// @return The file's dtype, shape, and storage order.
+/// @note `dst.size()` must cover the array. Values are written in file order using native byte order.
+/// A short read may partially update `dst`.
 template <typename Scalar, typename Allocator>
 inline header_t read_npy_into(std::istream &in, std::vector<Scalar, Allocator> &dst) {
   auto header = npy::parse_header(npy::read_header(in));
@@ -649,6 +667,9 @@ inline std::streamoff remaining_file_bytes(std::ifstream &stream) {
   return remaining_bytes;
 }
 
+/// @brief Read a `.npy` file into a new vector.
+/// @tparam Scalar Element type matching the file's dtype kind and size.
+/// @return Values in file order and native byte order, with their shape and storage order.
 template <typename Scalar>
 inline npy_data<Scalar> read_npy(const std::string &filename) {
   std::ifstream stream(filename, std::ifstream::binary);
@@ -661,6 +682,10 @@ inline npy_data<Scalar> read_npy(const std::string &filename) {
   return npy::read_npy_payload<Scalar>(stream, header, npy::remaining_file_bytes(stream));
 }
 
+/// @brief Read a `.npy` file into the first elements of an existing vector.
+/// @return The file's dtype, shape, and storage order.
+/// @note `dst.size()` must cover the array. Values are written in file order using native byte order.
+/// A short read may partially update `dst`.
 template <typename Scalar, typename Allocator>
 inline header_t read_npy_into(const std::string &filename, std::vector<Scalar, Allocator> &dst) {
   std::ifstream stream(filename, std::ifstream::binary);
@@ -708,6 +733,9 @@ inline void write_array(const std::string &filename, const header_t &header, con
   if (!stream) throw std::runtime_error("io error: failed to write npy file");
 }
 
+/// @brief Write a vector-backed array to an open binary stream.
+/// @note Supply enough elements for the shape in file order.
+/// Check the stream state or enable stream exceptions. The caller handles flushing and closing.
 template <typename Scalar>
 inline void write_npy(std::ostream &out, const npy_data<Scalar> &data) {
   const auto &dtype = dtype_map.at(std::type_index(typeid(Scalar)));
@@ -717,6 +745,8 @@ inline void write_npy(std::ostream &out, const npy_data<Scalar> &data) {
   npy::write_array(out, {dtype, data.fortran_order, data.shape}, data, bytes);
 }
 
+/// @brief Write a vector-backed array to a `.npy` file, overwriting any existing file.
+/// @note Supply enough elements for the shape in file order.
 template <typename Scalar>
 inline void write_npy(const std::string &filename, const npy_data<Scalar> &data) {
   const auto count = comp_size(data.shape);
@@ -726,6 +756,9 @@ inline void write_npy(const std::string &filename, const npy_data<Scalar> &data)
   npy::write_array(filename, {dtype, data.fortran_order, data.shape}, data, bytes);
 }
 
+/// @brief Write an array from caller-owned contiguous memory to a binary stream.
+/// @note The buffer must contain all elements described by the shape in file order.
+/// Check the stream state or enable stream exceptions. The caller handles flushing and closing.
 template <typename Scalar>
 inline void write_npy(std::ostream &out, const npy_data_ptr<Scalar> &data_ptr) {
   const auto &dtype = dtype_map.at(std::type_index(typeid(Scalar)));
@@ -735,6 +768,8 @@ inline void write_npy(std::ostream &out, const npy_data_ptr<Scalar> &data_ptr) {
   npy::write_array(out, {dtype, data_ptr.fortran_order, data_ptr.shape}, data_ptr, bytes);
 }
 
+/// @brief Write a `.npy` file from caller-owned contiguous memory, overwriting any existing file.
+/// @note The buffer must contain all elements described by the shape in file order.
 template <typename Scalar>
 inline void write_npy(const std::string &filename, const npy_data_ptr<Scalar> &data_ptr) {
   const auto count = comp_size(data_ptr.shape);
