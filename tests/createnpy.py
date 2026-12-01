@@ -24,6 +24,12 @@ for d in dtypes:
     numpy.save(outdir / f"{data_name}_{d}.npy", a)
     numpy.save(outdir / f"{data_name}_{d}_t.npy", a.T)
 
+for suffix, order in (("le", "<"), ("be", ">")):
+  for dtype in ("i2", "i4"):
+    numpy.save(outdir / f"endian_{dtype}_{suffix}.npy", numpy.arange(-256, 257, dtype=order + dtype))
+  numpy.save(outdir / f"endian_f8_{suffix}.npy", numpy.array([1.5, -2.25], dtype=order + "f8"))
+  numpy.save(outdir / f"endian_c8_{suffix}.npy", numpy.array([1.5 - 2.25j, -3.5 + 4.25j], dtype=order + "c8"))
+
 with (outdir / "matrix_f4_v2.npy").open("wb") as file:
   matrix = numpy.array(data_categories["matrix"], dtype=numpy.float32)
   numpy.lib.format.write_array(file, matrix, version=(2, 0), allow_pickle=False)

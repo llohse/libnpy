@@ -2,6 +2,7 @@
 #include <array>
 #include <complex>
 #include <cstdint>
+#include <cstring>
 #include <fstream>
 #include <iostream>
 #include <limits>
@@ -253,6 +254,58 @@ TEST_CASE("Load _empty_ single precision data", "[read]") {
 TEST_CASE("Load _empty_ single precision data with wrong data type", "[read]") {
   REQUIRE_THROWS_WITH([]() { auto d = npy::read_npy<float>("data/empty_i8.npy"); }(),
                       "formatting error: typestrings not matching");
+}
+
+TEST_CASE("Read opposite-endian integers and floats", "[read]") {
+  const std::string suffix = npy::big_endian ? "_le.npy" : "_be.npy";
+  const auto integers = "data/endian_i4" + suffix;
+  std::vector<std::int32_t> expected;
+  for (std::int32_t value = -256; value <= 256; ++value) expected.push_back(value);
+  const std::vector<std::int16_t> expected_i2(expected.begin(), expected.end());
+  REQUIRE(npy::read_npy<std::int16_t>("data/endian_i2" + suffix).data == expected_i2);
+  REQUIRE(npy::read_npy<std::int32_t>(integers).data == expected);
+  REQUIRE_THROWS_WITH(npy::read_npy<float>(integers), "formatting error: typestrings not matching");
+
+  std::ifstream floating_point("data/endian_f8" + suffix, std::ios::binary);
+  REQUIRE(npy::read_npy<double>(floating_point).data == std::vector<double>{1.5, -2.25});
+}
+
+TEST_CASE("Read opposite-endian complex data into an existing vector", "[read_into]") {
+  const std::string filename = npy::big_endian ? "data/endian_c8_le.npy" : "data/endian_c8_be.npy";
+  std::vector<std::complex<float>> dst(3, {8, 9});
+  npy::header_t header{};
+  SECTION("Filename") { header = npy::read_npy_into(filename, dst); }
+  SECTION("Stream") {
+    std::ifstream in(filename, std::ios::binary);
+    header = npy::read_npy_into(in, dst);
+  }
+
+  REQUIRE(header.dtype.byteorder == (npy::big_endian ? '<' : '>'));
+  REQUIRE(header.shape == npy::shape_t{2});
+  REQUIRE(dst == std::vector<std::complex<float>>{{1.5f, -2.25f}, {-3.5f, 4.25f}, {8, 9}});
+}
+
+TEMPLATE_TEST_CASE("Read opposite-endian extended precision", "[read][read_into]", long double,
+                   std::complex<long double>) {
+  const std::vector<TestType> expected{TestType{1.0L + std::numeric_limits<long double>::epsilon()}, TestType{-2.25L}};
+  auto dtype = npy::dtype_map.at(typeid(TestType));
+  dtype.byteorder = npy::big_endian ? '<' : '>';
+  std::ostringstream out;
+  npy::write_header(out, {dtype, false, {2}});
+  std::array<char, 2 * sizeof(TestType)> payload;
+  std::memcpy(payload.data(), expected.data(), payload.size());
+  for (std::size_t offset = 0; offset < payload.size(); offset += sizeof(long double)) {
+    std::reverse(payload.begin() + offset, payload.begin() + offset + sizeof(long double));
+  }
+  out.write(payload.data(), payload.size());
+
+  std::istringstream in(out.str());
+  REQUIRE(npy::read_npy<TestType>(in).data == expected);
+
+  std::istringstream into(out.str());
+  std::vector<TestType> dst(3, TestType{42.0L});
+  REQUIRE(npy::read_npy_into(into, dst).dtype.byteorder == dtype.byteorder);
+  REQUIRE(dst == std::vector<TestType>{expected[0], expected[1], TestType{42.0L}});
 }
 
 TEST_CASE("Read a file into an oversized vector", "[read_into]") {

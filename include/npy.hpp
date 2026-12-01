@@ -38,6 +38,7 @@
 #include <stdexcept>
 #include <string>
 #include <tuple>
+#include <type_traits>
 #include <typeindex>
 #include <typeinfo>
 #include <unordered_map>
@@ -499,13 +500,15 @@ struct npy_data_ptr {
 };
 
 template <typename Scalar>
-inline header_t read_typed_header(std::istream &in) {
-  auto header = parse_header(read_header(in));
+inline void validate_read_dtype(const dtype_t &file_dtype) {
   const auto &dtype = dtype_map.at(std::type_index(typeid(Scalar)));
-  if (header.dtype.tie() != dtype.tie()) {
+  // Matching a long double dtype also assumes the file and host use the same floating-point encoding.
+  if (file_dtype.tie() == dtype.tie()) return;
+
+  if (file_dtype.kind != dtype.kind || file_dtype.itemsize != dtype.itemsize || dtype.byteorder == no_endian_char ||
+      (file_dtype.byteorder != little_endian_char && file_dtype.byteorder != big_endian_char)) {
     throw std::runtime_error("formatting error: typestrings not matching");
   }
-  return header;
 }
 
 template <typename Scalar>
@@ -515,6 +518,75 @@ inline std::streamsize checked_payload_bytes(std::uintmax_t count) {
     throw std::runtime_error("array too large for a single stream operation");
   }
   return static_cast<std::streamsize>(count * sizeof(Scalar));
+}
+
+inline std::uint16_t swap_byte_order(std::uint16_t word) {
+  return static_cast<std::uint16_t>((word >> 8) | ((word & 0x00ffu) << 8));
+}
+
+inline std::uint32_t swap_byte_order(std::uint32_t word) {
+  return ((word & 0x000000ffu) << 24) | ((word & 0x0000ff00u) << 8) | ((word & 0x00ff0000u) >> 8) | (word >> 24);
+}
+
+inline std::uint_least64_t swap_byte_order(std::uint_least64_t word) {
+  return ((word & 0x00000000000000ffULL) << 56) | ((word & 0x000000000000ff00ULL) << 40) |
+         ((word & 0x0000000000ff0000ULL) << 24) | ((word & 0x00000000ff000000ULL) << 8) |
+         ((word & 0x000000ff00000000ULL) >> 8) | ((word & 0x0000ff0000000000ULL) >> 24) |
+         ((word & 0x00ff000000000000ULL) >> 40) | (word >> 56);
+}
+
+template <typename Scalar, std::size_t N>
+inline void copy_swapped_value(std::array<char, N> &buffer, std::size_t offset, Scalar &value) {
+  using word_type = typename std::conditional<
+      sizeof(Scalar) == 2, std::uint16_t,
+      typename std::conditional<sizeof(Scalar) == 4, std::uint32_t, std::uint_least64_t>::type>::type;
+  if (sizeof(word_type) == sizeof(Scalar) && sizeof(word_type) <= 8) {
+    // Copy through an unsigned word to preserve the scalar's bits and allow native byte-swap instructions.
+    word_type word;
+    std::memcpy(&word, buffer.data() + offset, sizeof(word));
+    word = npy::swap_byte_order(word);
+    std::memcpy(&value, &word, sizeof(word));
+    return;
+  }
+
+  // Like NumPy, reverse the full component, including any padding in 12- or 16-byte long double values.
+  std::reverse(buffer.begin() + offset, buffer.begin() + offset + sizeof(Scalar));
+  std::memcpy(&value, buffer.data() + offset, sizeof(Scalar));
+}
+
+template <typename Scalar, std::size_t N>
+inline void copy_swapped_value(std::array<char, N> &buffer, std::size_t offset, std::complex<Scalar> &value) {
+  Scalar real{};
+  Scalar imag{};
+  npy::copy_swapped_value(buffer, offset, real);
+  npy::copy_swapped_value(buffer, offset + sizeof(Scalar), imag);
+  value = {real, imag};
+}
+
+constexpr std::size_t opposite_endian_buffer_bytes = 1024;
+
+template <typename Scalar, typename Allocator>
+inline void read_array_payload(std::istream &in, const dtype_t &dtype, std::vector<Scalar, Allocator> &dst,
+                               std::streamsize bytes) {
+  if (bytes == 0) return;
+  if (sizeof(Scalar) == 1 || dtype.byteorder == host_endian_char || dtype.byteorder == no_endian_char) {
+    if (!in.read(reinterpret_cast<char *>(dst.data()), bytes))
+      throw std::runtime_error("io error: incomplete npy payload");
+    return;
+  }
+
+  constexpr auto elements_per_chunk = std::max<std::size_t>(1, opposite_endian_buffer_bytes / sizeof(Scalar));
+  std::array<char, elements_per_chunk * sizeof(Scalar)> buffer;
+  auto element = dst.begin();
+  while (bytes > 0) {
+    const auto chunk_bytes = std::min(bytes, static_cast<std::streamsize>(buffer.size()));
+    if (!in.read(buffer.data(), chunk_bytes)) throw std::runtime_error("io error: incomplete npy payload");
+    for (std::size_t offset = 0; offset < static_cast<std::size_t>(chunk_bytes); offset += sizeof(Scalar)) {
+      npy::copy_swapped_value(buffer, offset, *element);
+      ++element;
+    }
+    bytes -= chunk_bytes;
+  }
 }
 
 template <typename Scalar>
@@ -533,36 +605,29 @@ inline npy_data<Scalar> read_npy_payload(std::istream &in, const header_t &heade
   if (size > data.data.max_size()) throw std::length_error("array too large for destination vector");
   data.data.resize(static_cast<std::size_t>(size));
 
-  // read the data
-  if (bytes != 0 && !in.read(reinterpret_cast<char *>(data.data.data()), bytes)) {
-    throw std::runtime_error("io error: incomplete npy payload");
-  }
-
+  npy::read_array_payload(in, header.dtype, data.data, bytes);
   return data;
 }
 
 template <typename Scalar>
 inline npy_data<Scalar> read_npy(std::istream &in) {
-  return npy::read_npy_payload<Scalar>(in, npy::read_typed_header<Scalar>(in));
+  const auto header = npy::parse_header(npy::read_header(in));
+  npy::validate_read_dtype<Scalar>(header.dtype);
+  return npy::read_npy_payload<Scalar>(in, header);
 }
 
 // Read in file order into the first elements of dst. A short read may partially update dst.
 template <typename Scalar, typename Allocator>
 inline header_t read_npy_into(std::istream &in, std::vector<Scalar, Allocator> &dst) {
-  auto header = npy::read_typed_header<Scalar>(in);
+  auto header = npy::parse_header(npy::read_header(in));
+  npy::validate_read_dtype<Scalar>(header.dtype);
 
   const std::uintmax_t count = comp_size(header.shape);
   if (count > dst.size()) {
     throw std::runtime_error("destination vector too small");
   }
-  if (count == 0) {
-    return header;
-  }
-
   const auto bytes = npy::checked_payload_bytes<Scalar>(count);
-  if (!in.read(reinterpret_cast<char *>(dst.data()), bytes)) {
-    throw std::runtime_error("io error: incomplete npy payload");
-  }
+  npy::read_array_payload(in, header.dtype, dst, bytes);
   return header;
 }
 
@@ -573,7 +638,8 @@ inline npy_data<Scalar> read_npy(const std::string &filename) {
     throw std::runtime_error("io error: failed to open a file.");
   }
 
-  const auto header = npy::read_typed_header<Scalar>(stream);
+  const auto header = npy::parse_header(npy::read_header(stream));
+  npy::validate_read_dtype<Scalar>(header.dtype);
   const auto unknown_position = std::streampos{-1};
   const auto payload_start = stream.tellg();
   // A negative length leaves payload validation to the read itself.
