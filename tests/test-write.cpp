@@ -26,8 +26,8 @@ TEST_CASE("Stream field width does not affect NPY output", "[write]") {
 TEST_CASE("Report a buffered file write failure", "[write]") {
   const npy::npy_data<double> scalar{{1}, {}, false};
   const npy::npy_data_ptr<double> ptr{scalar.data.data(), {}, false};
-  REQUIRE_THROWS_WITH(write_npy("/dev/full", scalar), "io error: failed to write npy file");
-  REQUIRE_THROWS_WITH(write_npy("/dev/full", ptr), "io error: failed to write npy file");
+  REQUIRE_THROWS_AS(write_npy("/dev/full", scalar), std::ios_base::failure);
+  REQUIRE_THROWS_AS(write_npy("/dev/full", ptr), std::ios_base::failure);
 }
 #endif
 
@@ -119,7 +119,7 @@ TEST_CASE("Reject empty shapes outside NumPy's size limits before writing", "[wr
   SECTION("Oversized dimension leaves the stream empty") {
     const npy::npy_data<unsigned char> array{{}, {limit + 1, 0}, false};
     std::ostringstream out;
-    REQUIRE_THROWS_AS(write_npy(out, array), std::out_of_range);
+    REQUIRE_THROWS_AS(write_npy(out, array), npy::argument_error);
     REQUIRE(out.str().empty());
   }
 

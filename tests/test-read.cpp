@@ -252,8 +252,7 @@ TEST_CASE("Load _empty_ single precision data", "[read]") {
 }
 
 TEST_CASE("Load _empty_ single precision data with wrong data type", "[read]") {
-  REQUIRE_THROWS_WITH([]() { auto d = npy::read_npy<float>("data/empty_i8.npy"); }(),
-                      "formatting error: typestrings not matching");
+  REQUIRE_THROWS_AS(npy::read_npy<float>("data/empty_i8.npy"), npy::argument_error);
 }
 
 TEST_CASE("Read opposite-endian integers and floats", "[read]") {
@@ -362,7 +361,7 @@ TEST_CASE("Reject an unsuitable vector before writing", "[read_into]") {
 
   SECTION("Reserved storage does not increase the writable size") {
     dst.reserve(6);
-    REQUIRE_THROWS_WITH(npy::read_npy_into("data/matrix_f4.npy", dst), "destination vector too small");
+    REQUIRE_THROWS_AS(npy::read_npy_into("data/matrix_f4.npy", dst), npy::argument_error);
   }
   SECTION("A different dtype is rejected even when there is enough space") {
     REQUIRE_THROWS_WITH(npy::read_npy_into("data/scalar_f8.npy", dst), "formatting error: typestrings not matching");
@@ -377,11 +376,29 @@ TEST_CASE("Report a truncated array payload", "[read][read_into]") {
   bytes.pop_back();
 
   std::istringstream in(bytes);
-  SECTION("read_npy") { REQUIRE_THROWS_WITH(npy::read_npy<float>(in), "io error: incomplete npy payload"); }
+  SECTION("read_npy") { REQUIRE_THROWS_AS(npy::read_npy<float>(in), std::ios_base::failure); }
   SECTION("read_npy_into") {
     std::vector<float> dst(2);
-    REQUIRE_THROWS_WITH(npy::read_npy_into(in, dst), "io error: incomplete npy payload");
+    REQUIRE_THROWS_AS(npy::read_npy_into(in, dst), std::ios_base::failure);
   }
+  SECTION("read_npy from a file") {
+    const std::string filename = "data/truncated-payload.npy";
+    std::ofstream(filename, std::ios::binary) << bytes;
+    REQUIRE_THROWS_AS(npy::read_npy<float>(filename), std::ios_base::failure);
+  }
+}
+
+TEST_CASE("Propagate exceptions from a caller-owned input stream", "[read]") {
+  struct read_failure : std::ios_base::failure {
+    using std::ios_base::failure::failure;
+  };
+  struct failing_buffer : std::streambuf {
+    int_type underflow() override { throw read_failure("input stream failed"); }
+  } buffer;
+
+  std::istream in(&buffer);
+  in.exceptions(std::ios::badbit);
+  REQUIRE_THROWS_AS(npy::read_npy<float>(in), read_failure);
 }
 
 TEST_CASE("Load a NumPy v2.0 array", "[read]") {
@@ -404,22 +421,22 @@ TEST_CASE("Reject incomplete NPY headers", "[read]") {
     std::string length(width, '\0');
 
     std::istringstream partial_length(prefix.str() + length.substr(1));
-    REQUIRE_THROWS_WITH(npy::read_header(partial_length), "io error: incomplete npy header length");
+    REQUIRE_THROWS_AS(npy::read_header(partial_length), std::ios_base::failure);
 
     std::istringstream empty_header(prefix.str() + length);
     REQUIRE_THROWS_WITH(npy::read_header(empty_header), "invalid empty npy header");
 
     length.front() = 2;
     std::istringstream partial_header(prefix.str() + length + "{");
-    REQUIRE_THROWS_WITH(npy::read_header(partial_header), "io error: incomplete npy header");
+    REQUIRE_THROWS_AS(npy::read_header(partial_header), std::ios_base::failure);
   }
 }
 
 TEST_CASE("Reject empty header fields", "[read]") {
-  REQUIRE_THROWS_AS(npy::parse_header(""), std::runtime_error);
-  REQUIRE_THROWS_AS(npy::parse_header(" \n"), std::runtime_error);
-  REQUIRE_THROWS_AS(npy::pyparse::parse_str(""), std::runtime_error);
-  REQUIRE_THROWS_AS(npy::pyparse::parse_tuple(" "), std::runtime_error);
+  REQUIRE_THROWS_AS(npy::parse_header(""), npy::format_error);
+  REQUIRE_THROWS_AS(npy::parse_header(" \n"), npy::format_error);
+  REQUIRE_THROWS_AS(npy::pyparse::parse_str(""), npy::format_error);
+  REQUIRE_THROWS_AS(npy::pyparse::parse_tuple(" "), npy::format_error);
 }
 
 TEST_CASE("Parse complete nonnegative shape dimensions", "[read]") {
@@ -442,8 +459,8 @@ TEST_CASE("Reject shape dimensions outside NumPy's size limit", "[read]") {
   const auto dimension = std::to_string(limit);
   const std::string prefix = "{'descr': '|u1', 'fortran_order': False, 'shape': (";
   REQUIRE(npy::parse_header(prefix + dimension + ", 0)}\n").shape == npy::shape_t{limit, 0});
-  REQUIRE_THROWS_AS(npy::parse_header(prefix + std::to_string(limit + 1) + ", 0)}\n"), std::out_of_range);
-  REQUIRE_THROWS_AS(npy::parse_header(prefix + dimension + "0,)}\n"), std::out_of_range);
+  REQUIRE_THROWS_AS(npy::parse_header(prefix + std::to_string(limit + 1) + ", 0)}\n"), npy::format_error);
+  REQUIRE_THROWS_AS(npy::parse_header(prefix + dimension + "0,)}\n"), npy::format_error);
 }
 
 TEST_CASE("Reject a NumPy layout above the size limit even with a zero dimension", "[read]") {
@@ -458,7 +475,13 @@ TEST_CASE("Reject dtype item sizes that do not fit", "[read]") {
   const auto limit = std::numeric_limits<unsigned int>::max();
   const auto descriptor = "|u" + std::to_string(limit);
   REQUIRE(npy::parse_descr(descriptor).itemsize == limit);
-  REQUIRE_THROWS_AS(npy::parse_descr(descriptor + "0"), std::out_of_range);
+  REQUIRE_THROWS_AS(npy::parse_descr(descriptor + "0"), npy::format_error);
+  const auto overflow = "|u" + std::to_string(std::numeric_limits<unsigned long>::max()) + "0";
+  REQUIRE_THROWS_AS(npy::parse_descr(overflow), npy::format_error);
+}
+
+TEST_CASE("Reject an unsupported C++ type in dtype_for", "[dtype]") {
+  REQUIRE_THROWS_AS(npy::dtype_for(typeid(bool)), npy::argument_error);
 }
 
 TEST_CASE("Dtype descriptors use ungrouped decimal digits", "[dtype]") {

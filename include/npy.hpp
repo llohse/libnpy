@@ -30,6 +30,7 @@
 #include <cstdint>
 #include <cstring>
 #include <fstream>
+#include <ios>
 #include <iostream>
 #include <iterator>
 #include <limits>
@@ -46,6 +47,21 @@
 #include <vector>
 
 namespace npy {
+
+/// @brief Base class for libnpy validation errors.
+struct error : std::runtime_error {
+  using std::runtime_error::runtime_error;
+};
+
+/// @brief Invalid or unsupported input in an NPY file or header.
+struct format_error : error {
+  using error::error;
+};
+
+/// @brief Invalid or unsupported data or options supplied by the caller.
+struct argument_error : error {
+  using error::error;
+};
 
 namespace detail {
 
@@ -116,11 +132,11 @@ inline version_t read_magic(std::istream &istream) {
   istream.read(buf.data(), sizeof(buf));
 
   if (!istream) {
-    throw std::runtime_error("io error: failed reading file");
+    throw std::ios_base::failure("io error: failed reading file");
   }
 
   if (!std::equal(magic_string.begin(), magic_string.end(), buf.begin()))
-    throw std::runtime_error("this file does not have a valid npy format.");
+    throw format_error("this file does not have a valid npy format.");
 
   version_t version;
   version.first = buf[magic_string_length];
@@ -132,7 +148,7 @@ inline version_t read_magic(std::istream &istream) {
 }  // namespace detail
 
 /// @brief Return the `.npy` dtype for a supported C++ type.
-/// @throws std::out_of_range If the type has no supported dtype.
+/// @throws argument_error If the type has no supported dtype.
 inline const dtype_t &dtype_for(std::type_index type) {
   static const std::unordered_map<std::type_index, dtype_t> table = {
       {std::type_index(typeid(float)), {host_endian_char, 'f', sizeof(float)}},
@@ -153,7 +169,9 @@ inline const dtype_t &dtype_for(std::type_index type) {
       {std::type_index(typeid(std::complex<double>)), {host_endian_char, 'c', sizeof(std::complex<double>)}},
       {std::type_index(typeid(std::complex<long double>)), {host_endian_char, 'c', sizeof(std::complex<long double>)}}};
 
-  return table.at(type);
+  const auto entry = table.find(type);
+  if (entry == table.end()) throw argument_error("unsupported C++ type for npy dtype");
+  return entry->second;
 }
 
 namespace detail {
@@ -176,7 +194,7 @@ inline bool in_array(T val, const std::array<T, N> &arr) {
 /// @brief Parse a scalar dtype descriptor such as `<f8`.
 inline dtype_t parse_descr(std::string typestring) {
   if (typestring.length() < 3) {
-    throw std::runtime_error("invalid typestring (length)");
+    throw format_error("invalid typestring (length)");
   }
 
   char byteorder_c = typestring.at(0);
@@ -184,18 +202,23 @@ inline dtype_t parse_descr(std::string typestring) {
   std::string itemsize_s = typestring.substr(2);
 
   if (!detail::in_array(byteorder_c, detail::endian_chars)) {
-    throw std::runtime_error("invalid typestring (byteorder)");
+    throw format_error("invalid typestring (byteorder)");
   }
 
   if (!detail::in_array(kind_c, detail::numtype_chars)) {
-    throw std::runtime_error("invalid typestring (kind)");
+    throw format_error("invalid typestring (kind)");
   }
 
   if (!detail::is_digits(itemsize_s)) {
-    throw std::runtime_error("invalid typestring (itemsize)");
+    throw format_error("invalid typestring (itemsize)");
   }
-  const auto itemsize = std::stoul(itemsize_s);
-  if (itemsize > std::numeric_limits<unsigned int>::max()) throw std::out_of_range("dtype itemsize out of range");
+  unsigned long itemsize;
+  try {
+    itemsize = std::stoul(itemsize_s);
+  } catch (const std::out_of_range &) {
+    throw format_error("dtype itemsize out of range");
+  }
+  if (itemsize > std::numeric_limits<unsigned int>::max()) throw format_error("dtype itemsize out of range");
 
   return {byteorder_c, kind_c, static_cast<unsigned int>(itemsize)};
 }
@@ -240,14 +263,14 @@ inline std::unordered_map<std::string, std::string> parse_dict(std::string in, c
   if (in.size() >= 2 && in.front() == '{' && in.back() == '}')
     in = in.substr(1, in.length() - 2);
   else
-    throw std::runtime_error("Not a Python dictionary.");
+    throw format_error("Not a Python dictionary.");
 
   std::vector<std::pair<std::size_t, std::string>> positions;
 
   for (const auto &key : keys) {
     const auto key_position = in.find("'" + key + "'");
 
-    if (key_position == std::string::npos) throw std::runtime_error("Missing '" + key + "' key.");
+    if (key_position == std::string::npos) throw format_error("Missing '" + key + "' key.");
 
     positions.emplace_back(key_position, key);
   }
@@ -275,7 +298,7 @@ inline bool parse_bool(const std::string &in) {
   if (in == "True") return true;
   if (in == "False") return false;
 
-  throw std::runtime_error("Invalid python boolan.");
+  throw format_error("Invalid python boolan.");
 }
 
 /**
@@ -284,7 +307,7 @@ inline bool parse_bool(const std::string &in) {
 inline std::string parse_str(const std::string &in) {
   if (in.size() >= 2 && in.front() == '\'' && in.back() == '\'') return in.substr(1, in.length() - 2);
 
-  throw std::runtime_error("Invalid python string.");
+  throw format_error("Invalid python string.");
 }
 
 /**
@@ -299,7 +322,7 @@ inline std::vector<std::string> parse_tuple(std::string in) {
   if (in.size() >= 2 && in.front() == '(' && in.back() == ')')
     in = in.substr(1, in.length() - 2);
   else
-    throw std::runtime_error("Invalid Python tuple.");
+    throw format_error("Invalid Python tuple.");
 
   std::istringstream iss(trim(in));
 
@@ -342,16 +365,17 @@ inline std::string write_boolean(bool b) {
 
 namespace detail {
 
+template <typename Error>
 inline void validate_numpy_layout(const shape_t &shape, std::size_t itemsize) {
   // NumPy checks sizes using the signed counterpart of size_t.
   constexpr auto limit = std::numeric_limits<std::size_t>::max() / 2;
   auto layout_bytes = itemsize;
-  if (layout_bytes > limit) throw std::runtime_error("array layout exceeds NumPy's size limit");
+  if (layout_bytes > limit) throw Error("array layout exceeds NumPy's size limit");
   for (const auto dimension : shape) {
-    if (dimension > limit) throw std::out_of_range("shape dimension exceeds NumPy's size limit");
+    if (dimension > limit) throw Error("shape dimension exceeds NumPy's size limit");
     // A zero dimension contributes a factor of one to NumPy's layout check.
     if (dimension == 0) continue;
-    if (layout_bytes > limit / dimension) throw std::runtime_error("array layout exceeds NumPy's size limit");
+    if (layout_bytes > limit / dimension) throw Error("array layout exceeds NumPy's size limit");
     layout_bytes *= dimension;
   }
 }
@@ -386,14 +410,14 @@ inline header_t parse_header(std::string header) {
    */
 
   // remove trailing newline
-  if (header.empty() || header.back() != '\n') throw std::runtime_error("invalid header");
+  if (header.empty() || header.back() != '\n') throw format_error("invalid header");
   header.pop_back();
 
   // parse the dictionary
   std::vector<std::string> keys{"descr", "fortran_order", "shape"};
   auto dict_map = npy::pyparse::parse_dict(header, keys);
 
-  if (dict_map.size() == 0) throw std::runtime_error("invalid dictionary in header");
+  if (dict_map.size() == 0) throw format_error("invalid dictionary in header");
 
   std::string descr_s = dict_map["descr"];
   std::string fortran_s = dict_map["fortran_order"];
@@ -412,13 +436,18 @@ inline header_t parse_header(std::string header) {
   for (const auto &item : shape_v) {
     auto token = pyparse::trim(item);
     if (!token.empty() && token.front() == '+') token.erase(0, 1);
-    if (!detail::is_digits(token)) throw std::runtime_error("invalid shape dimension");
-    const auto dimension = std::stoull(token);
-    if (dimension > std::numeric_limits<ndarray_len_t>::max()) throw std::out_of_range("shape dimension out of range");
+    if (!detail::is_digits(token)) throw format_error("invalid shape dimension");
+    unsigned long long dimension;
+    try {
+      dimension = std::stoull(token);
+    } catch (const std::out_of_range &) {
+      throw format_error("shape dimension out of range");
+    }
+    if (dimension > std::numeric_limits<ndarray_len_t>::max()) throw format_error("shape dimension out of range");
     shape.push_back(static_cast<ndarray_len_t>(dimension));
   }
 
-  detail::validate_numpy_layout(shape, dtype.itemsize);
+  detail::validate_numpy_layout<format_error>(shape, dtype.itemsize);
   return {dtype, fortran_order, shape};
 }
 
@@ -436,7 +465,7 @@ inline std::string write_header_dict(const std::string &descr, bool fortran_orde
 /// @brief Write the magic bytes, version, and header for a `.npy` array to a binary stream.
 /// @note The caller writes the payload. Check the stream state or enable stream exceptions.
 inline void write_header(std::ostream &out, const header_t &header) {
-  detail::validate_numpy_layout(header.shape, header.dtype.itemsize);
+  detail::validate_numpy_layout<argument_error>(header.shape, header.dtype.itemsize);
   std::string header_dict = detail::write_header_dict(header.dtype.str(), header.fortran_order, header.shape);
 
   std::size_t length = detail::magic_string_length + 2 + 2 + header_dict.length() + 1;
@@ -483,7 +512,7 @@ inline std::string read_header(std::istream &istream) {
   if (version == detail::version_t{1, 0}) {
     std::array<std::uint8_t, 2> header_len_le16{};
     if (!istream.read(reinterpret_cast<char *>(header_len_le16.data()), 2))
-      throw std::runtime_error("io error: incomplete npy header length");
+      throw std::ios_base::failure("io error: incomplete npy header length");
     header_length = std::uint32_t{header_len_le16[0]} | (std::uint32_t{header_len_le16[1]} << 8);
 
     if ((detail::magic_string_length + 2 + 2 + header_length) % 16 != 0) {
@@ -492,7 +521,7 @@ inline std::string read_header(std::istream &istream) {
   } else if (version == detail::version_t{2, 0}) {
     std::array<std::uint8_t, 4> header_len_le32{};
     if (!istream.read(reinterpret_cast<char *>(header_len_le32.data()), 4))
-      throw std::runtime_error("io error: incomplete npy header length");
+      throw std::ios_base::failure("io error: incomplete npy header length");
 
     header_length = std::uint32_t{header_len_le32[0]} | (std::uint32_t{header_len_le32[1]} << 8) |
                     (std::uint32_t{header_len_le32[2]} << 16) | (std::uint32_t{header_len_le32[3]} << 24);
@@ -501,7 +530,7 @@ inline std::string read_header(std::istream &istream) {
       // TODO(llohse): display warning
     }
   } else {
-    throw std::runtime_error("unsupported file format version");
+    throw format_error("unsupported file format version");
   }
 
   // Bound the attacker-controlled header_length before allocating: a crafted .npy can
@@ -511,20 +540,20 @@ inline std::string read_header(std::istream &istream) {
   constexpr std::uint32_t max_header_length = std::uint32_t{16} * 1024 * 1024;
   if (header_length > max_header_length || header_length > std::numeric_limits<std::size_t>::max() ||
       header_length > static_cast<std::uintmax_t>(std::numeric_limits<std::streamsize>::max())) {
-    throw std::runtime_error("invalid file format: header_length exceeds maximum");
+    throw format_error("invalid file format: header_length exceeds maximum");
   }
 
-  if (header_length == 0) throw std::runtime_error("invalid empty npy header");
+  if (header_length == 0) throw format_error("invalid empty npy header");
   std::string header(static_cast<std::size_t>(header_length), '\0');
   if (!istream.read(&header.front(), static_cast<std::streamsize>(header_length)))
-    throw std::runtime_error("io error: incomplete npy header");
+    throw std::ios_base::failure("io error: incomplete npy header");
 
   return header;
 }
 
 /// @brief Return the number of array elements described by a shape.
 /// @return The shape product, with one for an empty shape and zero for any zero dimension.
-/// @throws std::runtime_error If the shape product overflows.
+/// @throws argument_error If the shape product overflows.
 inline ndarray_len_t comp_size(const shape_t &shape) {
   if (std::find(shape.begin(), shape.end(), ndarray_len_t{0}) != shape.end()) return 0;
 
@@ -533,7 +562,7 @@ inline ndarray_len_t comp_size(const shape_t &shape) {
     // Reject overflow of the shape product (CWE-190): a wrapped product yields a
     // silent undersized buffer or a giant allocation downstream.
     if (size > std::numeric_limits<ndarray_len_t>::max() / i)
-      throw std::runtime_error("invalid file format: shape product overflow");
+      throw argument_error("invalid file format: shape product overflow");
     size *= i;
   }
 
@@ -564,15 +593,15 @@ inline void validate_read_dtype(const dtype_t &file_dtype) {
 
   if (file_dtype.kind != dtype.kind || file_dtype.itemsize != dtype.itemsize || dtype.byteorder == no_endian_char ||
       (file_dtype.byteorder != little_endian_char && file_dtype.byteorder != big_endian_char)) {
-    throw std::runtime_error("formatting error: typestrings not matching");
+    throw argument_error("formatting error: typestrings not matching");
   }
 }
 
-template <typename Scalar>
+template <typename Scalar, typename Error = argument_error>
 inline std::streamsize checked_payload_bytes(std::uintmax_t count) {
   const auto max_bytes = static_cast<std::uintmax_t>(std::numeric_limits<std::streamsize>::max());
   if (count > max_bytes / sizeof(Scalar)) {
-    throw std::runtime_error("array too large for a single stream operation");
+    throw Error("array too large for a single stream operation");
   }
   return static_cast<std::streamsize>(count * sizeof(Scalar));
 }
@@ -628,7 +657,7 @@ inline void read_array_payload(std::istream &in, const dtype_t &dtype, std::vect
   if (bytes == 0) return;
   if (sizeof(Scalar) == 1 || dtype.byteorder == host_endian_char || dtype.byteorder == no_endian_char) {
     if (!in.read(reinterpret_cast<char *>(dst.data()), bytes))
-      throw std::runtime_error("io error: incomplete npy payload");
+      throw std::ios_base::failure("io error: incomplete npy payload");
     return;
   }
 
@@ -637,7 +666,7 @@ inline void read_array_payload(std::istream &in, const dtype_t &dtype, std::vect
   auto element = dst.begin();
   while (bytes > 0) {
     const auto chunk_bytes = std::min(bytes, static_cast<std::streamsize>(buffer.size()));
-    if (!in.read(buffer.data(), chunk_bytes)) throw std::runtime_error("io error: incomplete npy payload");
+    if (!in.read(buffer.data(), chunk_bytes)) throw std::ios_base::failure("io error: incomplete npy payload");
     for (std::size_t offset = 0; offset < static_cast<std::size_t>(chunk_bytes); offset += sizeof(Scalar)) {
       detail::copy_swapped_value(buffer, offset, *element);
       ++element;
@@ -651,16 +680,16 @@ inline npy_data<Scalar> read_npy_payload(std::istream &in, const header_t &heade
                                          std::streamoff remaining_bytes = -1) {
   // compute the data size based on the shape
   const std::uintmax_t size = comp_size(header.shape);
-  const auto bytes = detail::checked_payload_bytes<Scalar>(size);
+  const auto bytes = detail::checked_payload_bytes<Scalar, format_error>(size);
   // Reject truncated files before allocating space for the claimed payload.
-  if (remaining_bytes >= 0 && bytes > remaining_bytes) throw std::runtime_error("io error: incomplete npy payload");
+  if (remaining_bytes >= 0 && bytes > remaining_bytes) throw std::ios_base::failure("io error: incomplete npy payload");
 
   npy_data<Scalar> data;
 
   data.shape = header.shape;
   data.fortran_order = header.fortran_order;
 
-  if (size > data.data.max_size()) throw std::length_error("array too large for destination vector");
+  if (size > data.data.max_size()) throw format_error("array too large for destination vector");
   data.data.resize(static_cast<std::size_t>(size));
 
   detail::read_array_payload(in, header.dtype, data.data, bytes);
@@ -690,9 +719,9 @@ inline header_t read_npy_into(std::istream &in, std::vector<Scalar, Allocator> &
 
   const std::uintmax_t count = comp_size(header.shape);
   if (count > dst.size()) {
-    throw std::runtime_error("destination vector too small");
+    throw argument_error("destination vector too small");
   }
-  const auto bytes = detail::checked_payload_bytes<Scalar>(count);
+  const auto bytes = detail::checked_payload_bytes<Scalar, format_error>(count);
   detail::read_array_payload(in, header.dtype, dst, bytes);
   return header;
 }
@@ -712,7 +741,7 @@ inline std::streamoff remaining_file_bytes(std::ifstream &stream) {
   }
 
   if (!stream) stream.clear();
-  if (!stream.seekg(start)) throw std::runtime_error("io error: failed to restore npy payload position");
+  if (!stream.seekg(start)) throw std::ios_base::failure("io error: failed to restore npy payload position");
   return remaining_bytes;
 }
 
@@ -725,7 +754,7 @@ template <typename Scalar>
 inline npy_data<Scalar> read_npy(const std::string &filename) {
   std::ifstream stream(filename, std::ifstream::binary);
   if (!stream) {
-    throw std::runtime_error("io error: failed to open a file.");
+    throw std::ios_base::failure("io error: failed to open a file.");
   }
 
   const auto header = npy::parse_header(npy::read_header(stream));
@@ -741,7 +770,7 @@ template <typename Scalar, typename Allocator>
 inline header_t read_npy_into(const std::string &filename, std::vector<Scalar, Allocator> &dst) {
   std::ifstream stream(filename, std::ifstream::binary);
   if (!stream) {
-    throw std::runtime_error("io error: failed to open a file.");
+    throw std::ios_base::failure("io error: failed to open a file.");
   }
 
   return read_npy_into(stream, dst);
@@ -751,12 +780,12 @@ namespace detail {
 
 template <typename Scalar>
 inline void validate_write_source(const npy_data<Scalar> &data, ndarray_len_t count) {
-  if (count > data.data.size()) throw std::runtime_error("source vector too small");
+  if (count > data.data.size()) throw argument_error("source vector too small");
 }
 
 template <typename Scalar>
 inline void validate_write_source(const npy_data_ptr<Scalar> &data, ndarray_len_t count) {
-  if (data.data_ptr == nullptr && count != 0) throw std::runtime_error("null source buffer");
+  if (data.data_ptr == nullptr && count != 0) throw argument_error("null source buffer");
 }
 
 template <typename Scalar>
@@ -776,15 +805,15 @@ inline void write_array(std::ostream &out, const header_t &header, const npy_dat
 template <typename Source>
 inline void write_array(const std::string &filename, const header_t &header, const Source &source,
                         std::streamsize bytes) {
-  detail::validate_numpy_layout(header.shape, header.dtype.itemsize);
+  detail::validate_numpy_layout<argument_error>(header.shape, header.dtype.itemsize);
   std::ofstream stream(filename, std::ofstream::binary);
   if (!stream) {
-    throw std::runtime_error("io error: failed to open a file.");
+    throw std::ios_base::failure("io error: failed to open a file.");
   }
 
   detail::write_array(stream, header, source, bytes);
   stream.close();
-  if (!stream) throw std::runtime_error("io error: failed to write npy file");
+  if (!stream) throw std::ios_base::failure("io error: failed to write npy file");
 }
 
 }  // namespace detail
