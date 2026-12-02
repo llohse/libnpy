@@ -42,7 +42,13 @@ libnpy is a single-header library for C++14 or later. Use `#include <npy.hpp>` w
   target_compile_features(app PRIVATE cxx_std_14) # C++14 or later
   ```
 
-The API has changed in the last release. The old C-style API is still available, but might get removed in the future.
+### Migrating from the legacy API
+
+The `LoadArrayFromNumpy` and `SaveArrayAsNumpy` overloads have been removed.
+
+- Replace `LoadArrayFromNumpy(...)` with `auto array = npy::read_npy<T>(path)`. Read the values, dimensions, and storage order from `array.data`, `array.shape`, and `array.fortran_order`.
+  `LoadArrayFromNumpy` appended to the destination vector. To preserve that behavior, use `data.insert(data.end(), array.data.begin(), array.data.end())`.
+- Replace `SaveArrayAsNumpy(...)` with `npy::write_npy(path, array)`. Use `npy::npy_data<T>` for owned data or `npy::npy_data_ptr<T>` to write directly from an existing buffer. Set `shape` and `fortran_order` to match the buffer layout.
 
 ### Reading data
 

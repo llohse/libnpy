@@ -779,42 +779,6 @@ inline void write_npy(const std::string &filename, const npy_data_ptr<Scalar> &d
   npy::write_array(filename, {dtype, data_ptr.fortran_order, data_ptr.shape}, data_ptr, bytes);
 }
 
-// old interface
-
-// NOLINTBEGIN(*-avoid-c-arrays)
-template <typename Scalar>
-inline void SaveArrayAsNumpy(const std::string &filename, bool fortran_order, unsigned int n_dims,
-                             const unsigned long shape[], const Scalar *data) {
-  const npy_data_ptr<Scalar> ptr{data, {shape, shape + n_dims}, fortran_order};
-
-  write_npy<Scalar>(filename, ptr);
-}
-
-template <typename Scalar>
-inline void SaveArrayAsNumpy(const std::string &filename, bool fortran_order, unsigned int n_dims,
-                             const unsigned long shape[], const std::vector<Scalar> &data) {
-  SaveArrayAsNumpy(filename, fortran_order, n_dims, shape, data.data());
-}
-
-template <typename Scalar>
-inline void LoadArrayFromNumpy(const std::string &filename, std::vector<unsigned long> &shape, bool &fortran_order,
-                               std::vector<Scalar> &data) {
-  const npy_data<Scalar> n_data = read_npy<Scalar>(filename);
-
-  shape = n_data.shape;
-  fortran_order = n_data.fortran_order;
-
-  std::copy(n_data.data.begin(), n_data.data.end(), std::back_inserter(data));
-}
-
-template <typename Scalar>
-inline void LoadArrayFromNumpy(const std::string &filename, std::vector<unsigned long> &shape,
-                               std::vector<Scalar> &data) {
-  bool fortran_order = false;
-  LoadArrayFromNumpy<Scalar>(filename, shape, fortran_order, data);
-}
-// NOLINTEND(*-avoid-c-arrays)
-
 }  // namespace npy
 
 #endif  // NPY_HPP_
