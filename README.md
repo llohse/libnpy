@@ -135,6 +135,17 @@ When writing to an existing `std::ostream`, check the stream state after `write_
 
 See `tests/` for further examples.
 
+### Exceptions
+
+- `npy::format_error` reports malformed or unsupported `.npy` data.
+- `npy::argument_error` reports unsupported C++ types, mismatches between the requested type and file dtype, and invalid caller-provided shapes or buffers.
+- `std::ios_base::failure` reports I/O failures detected by libnpy. Exceptions from caller-owned streams propagate unchanged.
+
+Both validation exceptions derive from `npy::error`, which derives from `std::runtime_error`.
+Libnpy throws `std::length_error` when reading an array whose byte count exceeds the range of `std::streamsize` or whose element count exceeds the read vector's `max_size()`.
+
+When upgrading from v1.1.0, catch `npy::argument_error` in place of `std::out_of_range` for unsupported C++ element types passed to `read_npy` or `write_npy`. Catch `npy::format_error` in place of `std::out_of_range` or `std::invalid_argument` from numeric conversions while parsing a dtype descriptor or header. Existing `std::runtime_error` handlers still catch the failures they caught in v1.1.0.
+
 ## Tests
 The optional tests require Meson 0.55 or later, Python 3 with NumPy, and Catch2 v2. Meson can fetch Catch2 if needed. Run these commands from the repository root.
 

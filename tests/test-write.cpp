@@ -26,8 +26,8 @@ TEST_CASE("Stream field width does not affect NPY output", "[write]") {
 TEST_CASE("Report a buffered file write failure", "[write]") {
   const npy::npy_data<double> scalar{{1}, {}, false};
   const npy::npy_data_ptr<double> ptr{scalar.data.data(), {}, false};
-  REQUIRE_THROWS_WITH(write_npy("/dev/full", scalar), "io error: failed to write npy file");
-  REQUIRE_THROWS_WITH(write_npy("/dev/full", ptr), "io error: failed to write npy file");
+  REQUIRE_THROWS_AS(write_npy("/dev/full", scalar), std::ios_base::failure);
+  REQUIRE_THROWS_AS(write_npy("/dev/full", ptr), std::ios_base::failure);
 }
 #endif
 
@@ -96,7 +96,7 @@ TEST_CASE("Reject payloads too large for a stream write", "[write]") {
   const double value = 1;
   const npy::npy_data_ptr<double> data{&value, {static_cast<npy::ndarray_len_t>(count)}, false};
   std::ostringstream out;
-  REQUIRE_THROWS_WITH(write_npy(out, data), "array too large for a single stream operation");
+  REQUIRE_THROWS_WITH(write_npy(out, data), "array byte count exceeds std::streamsize range");
   REQUIRE(out.str().empty());
 }
 
@@ -105,7 +105,7 @@ TEST_CASE("An overflowing pointer shape leaves the destination file intact", "[w
   const npy::npy_data_ptr<double> data{&value, {std::numeric_limits<npy::ndarray_len_t>::max(), 2}, false};
   const std::string filename = "data/overflowing-shape.npy";
   std::ofstream(filename, std::ios::binary) << "original";
-  REQUIRE_THROWS_WITH(write_npy(filename, data), "invalid file format: shape product overflow");
+  REQUIRE_THROWS_WITH(write_npy(filename, data), "shape element count overflows size_t");
 
   std::ifstream file(filename, std::ios::binary);
   std::ostringstream contents;
@@ -119,7 +119,7 @@ TEST_CASE("Reject empty shapes outside NumPy's size limits before writing", "[wr
   SECTION("Oversized dimension leaves the stream empty") {
     const npy::npy_data<unsigned char> array{{}, {limit + 1, 0}, false};
     std::ostringstream out;
-    REQUIRE_THROWS_AS(write_npy(out, array), std::out_of_range);
+    REQUIRE_THROWS_AS(write_npy(out, array), npy::argument_error);
     REQUIRE(out.str().empty());
   }
 
@@ -139,12 +139,12 @@ TEST_CASE("Reject empty shapes outside NumPy's size limits before writing", "[wr
 TEST_CASE("A null source pointer is valid only for an empty array", "[write]") {
   const npy::npy_data_ptr<double> scalar{};
   std::ostringstream out;
-  REQUIRE_THROWS_WITH(write_npy(out, scalar), "null source buffer");
+  REQUIRE_THROWS_WITH(write_npy(out, scalar), "null source buffer for a nonempty array");
   REQUIRE(out.str().empty());
 
   const std::string filename = "data/null-source.npy";
   std::ofstream(filename, std::ios::binary) << "original";
-  REQUIRE_THROWS_WITH(write_npy(filename, scalar), "null source buffer");
+  REQUIRE_THROWS_WITH(write_npy(filename, scalar), "null source buffer for a nonempty array");
   std::ifstream file(filename, std::ios::binary);
   std::ostringstream contents;
   contents << file.rdbuf();
