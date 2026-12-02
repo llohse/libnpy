@@ -272,9 +272,9 @@ TEST_CASE("Read opposite-endian integers and floats", "[read]") {
   REQUIRE(npy::read_npy<std::int16_t>("data/endian_i2" + suffix).data == expected_i2);
   REQUIRE(npy::read_npy<std::int32_t>(integers).data == expected);
   const npy::dtype_t file_dtype{npy::detail::big_endian ? '<' : '>', 'i', 4};
-  REQUIRE_THROWS_WITH(npy::read_npy<float>(integers),
-                      "file dtype '" + file_dtype.str() + "' is incompatible with requested dtype '" +
-                          npy::dtype_for(typeid(float)).str() + "'");
+  REQUIRE_THROWS_WITH(npy::read_npy<float>(integers), "file dtype '" + file_dtype.str() +
+                                                          "' is incompatible with requested dtype '" +
+                                                          npy::dtype_for(typeid(float)).str() + "'");
 
   std::ifstream floating_point("data/endian_f8" + suffix, std::ios::binary);
   REQUIRE(npy::read_npy<double>(floating_point).data == std::vector<double>{1.5, -2.25});
