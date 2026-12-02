@@ -665,8 +665,7 @@ inline void read_array_payload(std::istream &in, const dtype_t &dtype, std::vect
                                std::streamsize bytes) {
   if (bytes == 0) return;
   if (sizeof(Scalar) == 1 || dtype.byteorder == host_endian_char || dtype.byteorder == no_endian_char) {
-    if (!in.read(reinterpret_cast<char *>(dst.data()), bytes))
-      throw std::ios_base::failure("incomplete .npy payload");
+    if (!in.read(reinterpret_cast<char *>(dst.data()), bytes)) throw std::ios_base::failure("incomplete .npy payload");
     return;
   }
 
