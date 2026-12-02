@@ -47,6 +47,8 @@
 
 namespace npy {
 
+namespace detail {
+
 /* Compile-time test for byte order.
    If your compiler does not define these per default, you may want to define
    one of these constants manually.
@@ -60,23 +62,17 @@ const bool big_endian = true;
 const bool big_endian = false;
 #endif
 
-const std::size_t magic_string_length = 6;
-const std::array<char, magic_string_length> magic_string = {'\x93', 'N', 'U', 'M', 'P', 'Y'};
+}  // namespace detail
 
 const char little_endian_char = '<';
 const char big_endian_char = '>';
 const char no_endian_char = '|';
 
-constexpr std::array<char, 3> endian_chars = {little_endian_char, big_endian_char, no_endian_char};
-constexpr std::array<char, 4> numtype_chars = {'f', 'i', 'u', 'c'};
-
-constexpr char host_endian_char = (big_endian ? big_endian_char : little_endian_char);
+constexpr char host_endian_char = (detail::big_endian ? big_endian_char : little_endian_char);
 
 /* npy array length */
 using ndarray_len_t = std::size_t;
 using shape_t = std::vector<ndarray_len_t>;
-
-using version_t = std::pair<char, char>;
 
 struct dtype_t {
   char byteorder;
@@ -103,6 +99,12 @@ struct header_t {
   shape_t shape;
 };
 
+namespace detail {
+
+const std::size_t magic_string_length = 6;
+const std::array<char, magic_string_length> magic_string = {'\x93', 'N', 'U', 'M', 'P', 'Y'};
+using version_t = std::pair<char, char>;
+
 inline void write_magic(std::ostream &ostream, version_t version) {
   ostream.write(magic_string.data(), magic_string_length);
   ostream.put(version.first);
@@ -126,6 +128,8 @@ inline version_t read_magic(std::istream &istream) {
 
   return version;
 }
+
+}  // namespace detail
 
 /// @brief Return the `.npy` dtype for a supported C++ type.
 /// @throws std::out_of_range If the type has no supported dtype.
@@ -152,6 +156,11 @@ inline const dtype_t &dtype_for(std::type_index type) {
   return table.at(type);
 }
 
+namespace detail {
+
+constexpr std::array<char, 3> endian_chars = {little_endian_char, big_endian_char, no_endian_char};
+constexpr std::array<char, 4> numtype_chars = {'f', 'i', 'u', 'c'};
+
 // helpers
 inline bool is_digits(const std::string &str) {
   return !str.empty() && std::all_of(str.begin(), str.end(), [](char c) { return c >= '0' && c <= '9'; });
@@ -161,6 +170,8 @@ template <typename T, std::size_t N>
 inline bool in_array(T val, const std::array<T, N> &arr) {
   return std::find(std::begin(arr), std::end(arr), val) != std::end(arr);
 }
+
+}  // namespace detail
 
 /// @brief Parse a scalar dtype descriptor such as `<f8`.
 inline dtype_t parse_descr(std::string typestring) {
@@ -172,15 +183,15 @@ inline dtype_t parse_descr(std::string typestring) {
   char kind_c = typestring.at(1);
   std::string itemsize_s = typestring.substr(2);
 
-  if (!in_array(byteorder_c, endian_chars)) {
+  if (!detail::in_array(byteorder_c, detail::endian_chars)) {
     throw std::runtime_error("invalid typestring (byteorder)");
   }
 
-  if (!in_array(kind_c, numtype_chars)) {
+  if (!detail::in_array(kind_c, detail::numtype_chars)) {
     throw std::runtime_error("invalid typestring (kind)");
   }
 
-  if (!is_digits(itemsize_s)) {
+  if (!detail::is_digits(itemsize_s)) {
     throw std::runtime_error("invalid typestring (itemsize)");
   }
   const auto itemsize = std::stoul(itemsize_s);
@@ -401,7 +412,7 @@ inline header_t parse_header(std::string header) {
   for (const auto &item : shape_v) {
     auto token = pyparse::trim(item);
     if (!token.empty() && token.front() == '+') token.erase(0, 1);
-    if (!is_digits(token)) throw std::runtime_error("invalid shape dimension");
+    if (!detail::is_digits(token)) throw std::runtime_error("invalid shape dimension");
     const auto dimension = std::stoull(token);
     if (dimension > std::numeric_limits<ndarray_len_t>::max()) throw std::out_of_range("shape dimension out of range");
     shape.push_back(static_cast<ndarray_len_t>(dimension));
@@ -411,6 +422,8 @@ inline header_t parse_header(std::string header) {
   return {dtype, fortran_order, shape};
 }
 
+namespace detail {
+
 inline std::string write_header_dict(const std::string &descr, bool fortran_order, const shape_t &shape) {
   std::string s_fortran_order = npy::pyparse::write_boolean(fortran_order);
   std::string shape_s = npy::pyparse::write_tuple(shape);
@@ -418,27 +431,29 @@ inline std::string write_header_dict(const std::string &descr, bool fortran_orde
   return "{'descr': '" + descr + "', 'fortran_order': " + s_fortran_order + ", 'shape': " + shape_s + ", }";
 }
 
+}  // namespace detail
+
 /// @brief Write the magic bytes, version, and header for a `.npy` array to a binary stream.
 /// @note The caller writes the payload. Check the stream state or enable stream exceptions.
 inline void write_header(std::ostream &out, const header_t &header) {
   detail::validate_numpy_layout(header.shape, header.dtype.itemsize);
-  std::string header_dict = write_header_dict(header.dtype.str(), header.fortran_order, header.shape);
+  std::string header_dict = detail::write_header_dict(header.dtype.str(), header.fortran_order, header.shape);
 
-  std::size_t length = magic_string_length + 2 + 2 + header_dict.length() + 1;
+  std::size_t length = detail::magic_string_length + 2 + 2 + header_dict.length() + 1;
 
-  version_t version{1, 0};
+  detail::version_t version{1, 0};
   if (length >= 255 * 255) {
-    length = magic_string_length + 2 + 4 + header_dict.length() + 1;
+    length = detail::magic_string_length + 2 + 4 + header_dict.length() + 1;
     version = {2, 0};
   }
   std::size_t padding_len = 16 - length % 16;
   std::string padding(padding_len, ' ');
 
   // write magic
-  write_magic(out, version);
+  detail::write_magic(out, version);
 
   // write header length
-  if (version == version_t{1, 0}) {
+  if (version == detail::version_t{1, 0}) {
     auto header_len = static_cast<std::uint16_t>(header_dict.length() + padding.length() + 1);
 
     std::array<std::uint8_t, 2> header_len_le16{static_cast<std::uint8_t>((header_len >> 0) & 0xff),
@@ -462,19 +477,19 @@ inline void write_header(std::ostream &out, const header_t &header) {
 /// @note On success, the stream is positioned at the payload.
 inline std::string read_header(std::istream &istream) {
   // check magic bytes an version number
-  version_t version = read_magic(istream);
+  detail::version_t version = detail::read_magic(istream);
 
   std::uint32_t header_length = 0;
-  if (version == version_t{1, 0}) {
+  if (version == detail::version_t{1, 0}) {
     std::array<std::uint8_t, 2> header_len_le16{};
     if (!istream.read(reinterpret_cast<char *>(header_len_le16.data()), 2))
       throw std::runtime_error("io error: incomplete npy header length");
     header_length = std::uint32_t{header_len_le16[0]} | (std::uint32_t{header_len_le16[1]} << 8);
 
-    if ((magic_string_length + 2 + 2 + header_length) % 16 != 0) {
+    if ((detail::magic_string_length + 2 + 2 + header_length) % 16 != 0) {
       // TODO(llohse): display warning
     }
-  } else if (version == version_t{2, 0}) {
+  } else if (version == detail::version_t{2, 0}) {
     std::array<std::uint8_t, 4> header_len_le32{};
     if (!istream.read(reinterpret_cast<char *>(header_len_le32.data()), 4))
       throw std::runtime_error("io error: incomplete npy header length");
@@ -482,7 +497,7 @@ inline std::string read_header(std::istream &istream) {
     header_length = std::uint32_t{header_len_le32[0]} | (std::uint32_t{header_len_le32[1]} << 8) |
                     (std::uint32_t{header_len_le32[2]} << 16) | (std::uint32_t{header_len_le32[3]} << 24);
 
-    if ((magic_string_length + 2 + 4 + header_length) % 16 != 0) {
+    if ((detail::magic_string_length + 2 + 4 + header_length) % 16 != 0) {
       // TODO(llohse): display warning
     }
   } else {
@@ -539,6 +554,8 @@ struct npy_data_ptr {
   bool fortran_order = false;
 };
 
+namespace detail {
+
 template <typename Scalar>
 inline void validate_read_dtype(const dtype_t &file_dtype) {
   const auto &dtype = npy::dtype_for(typeid(Scalar));
@@ -584,7 +601,7 @@ inline void copy_swapped_value(std::array<char, N> &buffer, std::size_t offset, 
     // Copy through an unsigned word to preserve the scalar's bits and allow native byte-swap instructions.
     word_type word;
     std::memcpy(&word, buffer.data() + offset, sizeof(word));
-    word = npy::swap_byte_order(word);
+    word = detail::swap_byte_order(word);
     std::memcpy(&value, &word, sizeof(word));
     return;
   }
@@ -598,8 +615,8 @@ template <typename Scalar, std::size_t N>
 inline void copy_swapped_value(std::array<char, N> &buffer, std::size_t offset, std::complex<Scalar> &value) {
   Scalar real{};
   Scalar imag{};
-  npy::copy_swapped_value(buffer, offset, real);
-  npy::copy_swapped_value(buffer, offset + sizeof(Scalar), imag);
+  detail::copy_swapped_value(buffer, offset, real);
+  detail::copy_swapped_value(buffer, offset + sizeof(Scalar), imag);
   value = {real, imag};
 }
 
@@ -622,7 +639,7 @@ inline void read_array_payload(std::istream &in, const dtype_t &dtype, std::vect
     const auto chunk_bytes = std::min(bytes, static_cast<std::streamsize>(buffer.size()));
     if (!in.read(buffer.data(), chunk_bytes)) throw std::runtime_error("io error: incomplete npy payload");
     for (std::size_t offset = 0; offset < static_cast<std::size_t>(chunk_bytes); offset += sizeof(Scalar)) {
-      npy::copy_swapped_value(buffer, offset, *element);
+      detail::copy_swapped_value(buffer, offset, *element);
       ++element;
     }
     bytes -= chunk_bytes;
@@ -634,7 +651,7 @@ inline npy_data<Scalar> read_npy_payload(std::istream &in, const header_t &heade
                                          std::streamoff remaining_bytes = -1) {
   // compute the data size based on the shape
   const std::uintmax_t size = comp_size(header.shape);
-  const auto bytes = npy::checked_payload_bytes<Scalar>(size);
+  const auto bytes = detail::checked_payload_bytes<Scalar>(size);
   // Reject truncated files before allocating space for the claimed payload.
   if (remaining_bytes >= 0 && bytes > remaining_bytes) throw std::runtime_error("io error: incomplete npy payload");
 
@@ -646,9 +663,11 @@ inline npy_data<Scalar> read_npy_payload(std::istream &in, const header_t &heade
   if (size > data.data.max_size()) throw std::length_error("array too large for destination vector");
   data.data.resize(static_cast<std::size_t>(size));
 
-  npy::read_array_payload(in, header.dtype, data.data, bytes);
+  detail::read_array_payload(in, header.dtype, data.data, bytes);
   return data;
 }
+
+}  // namespace detail
 
 /// @brief Read an array from an open binary stream into a new vector.
 /// @tparam Scalar Element type matching the file's dtype kind and size.
@@ -656,8 +675,8 @@ inline npy_data<Scalar> read_npy_payload(std::istream &in, const header_t &heade
 template <typename Scalar>
 inline npy_data<Scalar> read_npy(std::istream &in) {
   const auto header = npy::parse_header(npy::read_header(in));
-  npy::validate_read_dtype<Scalar>(header.dtype);
-  return npy::read_npy_payload<Scalar>(in, header);
+  detail::validate_read_dtype<Scalar>(header.dtype);
+  return detail::read_npy_payload<Scalar>(in, header);
 }
 
 /// @brief Read an array from a binary stream into the first elements of an existing vector.
@@ -667,16 +686,18 @@ inline npy_data<Scalar> read_npy(std::istream &in) {
 template <typename Scalar, typename Allocator>
 inline header_t read_npy_into(std::istream &in, std::vector<Scalar, Allocator> &dst) {
   auto header = npy::parse_header(npy::read_header(in));
-  npy::validate_read_dtype<Scalar>(header.dtype);
+  detail::validate_read_dtype<Scalar>(header.dtype);
 
   const std::uintmax_t count = comp_size(header.shape);
   if (count > dst.size()) {
     throw std::runtime_error("destination vector too small");
   }
-  const auto bytes = npy::checked_payload_bytes<Scalar>(count);
-  npy::read_array_payload(in, header.dtype, dst, bytes);
+  const auto bytes = detail::checked_payload_bytes<Scalar>(count);
+  detail::read_array_payload(in, header.dtype, dst, bytes);
   return header;
 }
+
+namespace detail {
 
 // Return -1 if the remaining length cannot be measured.
 inline std::streamoff remaining_file_bytes(std::ifstream &stream) {
@@ -695,6 +716,8 @@ inline std::streamoff remaining_file_bytes(std::ifstream &stream) {
   return remaining_bytes;
 }
 
+}  // namespace detail
+
 /// @brief Read a `.npy` file into a new vector.
 /// @tparam Scalar Element type matching the file's dtype kind and size.
 /// @return Values in file order and native byte order, with their shape and storage order.
@@ -706,8 +729,8 @@ inline npy_data<Scalar> read_npy(const std::string &filename) {
   }
 
   const auto header = npy::parse_header(npy::read_header(stream));
-  npy::validate_read_dtype<Scalar>(header.dtype);
-  return npy::read_npy_payload<Scalar>(stream, header, npy::remaining_file_bytes(stream));
+  detail::validate_read_dtype<Scalar>(header.dtype);
+  return detail::read_npy_payload<Scalar>(stream, header, detail::remaining_file_bytes(stream));
 }
 
 /// @brief Read a `.npy` file into the first elements of an existing vector.
@@ -723,6 +746,8 @@ inline header_t read_npy_into(const std::string &filename, std::vector<Scalar, A
 
   return read_npy_into(stream, dst);
 }
+
+namespace detail {
 
 template <typename Scalar>
 inline void validate_write_source(const npy_data<Scalar> &data, ndarray_len_t count) {
@@ -757,10 +782,12 @@ inline void write_array(const std::string &filename, const header_t &header, con
     throw std::runtime_error("io error: failed to open a file.");
   }
 
-  npy::write_array(stream, header, source, bytes);
+  detail::write_array(stream, header, source, bytes);
   stream.close();
   if (!stream) throw std::runtime_error("io error: failed to write npy file");
 }
+
+}  // namespace detail
 
 /// @brief Write a vector-backed array to an open binary stream.
 /// @note Supply enough elements for the shape in file order.
@@ -769,9 +796,9 @@ template <typename Scalar>
 inline void write_npy(std::ostream &out, const npy_data<Scalar> &data) {
   const auto &dtype = npy::dtype_for(typeid(Scalar));
   const auto count = comp_size(data.shape);
-  npy::validate_write_source(data, count);
-  const auto bytes = npy::checked_payload_bytes<Scalar>(count);
-  npy::write_array(out, {dtype, data.fortran_order, data.shape}, data, bytes);
+  detail::validate_write_source(data, count);
+  const auto bytes = detail::checked_payload_bytes<Scalar>(count);
+  detail::write_array(out, {dtype, data.fortran_order, data.shape}, data, bytes);
 }
 
 /// @brief Write a vector-backed array to a `.npy` file, overwriting any existing file.
@@ -779,10 +806,10 @@ inline void write_npy(std::ostream &out, const npy_data<Scalar> &data) {
 template <typename Scalar>
 inline void write_npy(const std::string &filename, const npy_data<Scalar> &data) {
   const auto count = comp_size(data.shape);
-  npy::validate_write_source(data, count);
-  const auto bytes = npy::checked_payload_bytes<Scalar>(count);
+  detail::validate_write_source(data, count);
+  const auto bytes = detail::checked_payload_bytes<Scalar>(count);
   const auto &dtype = npy::dtype_for(typeid(Scalar));
-  npy::write_array(filename, {dtype, data.fortran_order, data.shape}, data, bytes);
+  detail::write_array(filename, {dtype, data.fortran_order, data.shape}, data, bytes);
 }
 
 /// @brief Write an array from caller-owned contiguous memory to a binary stream.
@@ -792,9 +819,9 @@ template <typename Scalar>
 inline void write_npy(std::ostream &out, const npy_data_ptr<Scalar> &data_ptr) {
   const auto &dtype = npy::dtype_for(typeid(Scalar));
   const auto count = comp_size(data_ptr.shape);
-  npy::validate_write_source(data_ptr, count);
-  const auto bytes = npy::checked_payload_bytes<Scalar>(count);
-  npy::write_array(out, {dtype, data_ptr.fortran_order, data_ptr.shape}, data_ptr, bytes);
+  detail::validate_write_source(data_ptr, count);
+  const auto bytes = detail::checked_payload_bytes<Scalar>(count);
+  detail::write_array(out, {dtype, data_ptr.fortran_order, data_ptr.shape}, data_ptr, bytes);
 }
 
 /// @brief Write a `.npy` file from caller-owned contiguous memory, overwriting any existing file.
@@ -802,10 +829,10 @@ inline void write_npy(std::ostream &out, const npy_data_ptr<Scalar> &data_ptr) {
 template <typename Scalar>
 inline void write_npy(const std::string &filename, const npy_data_ptr<Scalar> &data_ptr) {
   const auto count = comp_size(data_ptr.shape);
-  npy::validate_write_source(data_ptr, count);
-  const auto bytes = npy::checked_payload_bytes<Scalar>(count);
+  detail::validate_write_source(data_ptr, count);
+  const auto bytes = detail::checked_payload_bytes<Scalar>(count);
   const auto &dtype = npy::dtype_for(typeid(Scalar));
-  npy::write_array(filename, {dtype, data_ptr.fortran_order, data_ptr.shape}, data_ptr, bytes);
+  detail::write_array(filename, {dtype, data_ptr.fortran_order, data_ptr.shape}, data_ptr, bytes);
 }
 
 }  // namespace npy
