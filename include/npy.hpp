@@ -689,7 +689,7 @@ inline npy_data<Scalar> read_npy_payload(std::istream &in, const header_t &heade
                                          std::streamoff remaining_bytes = -1) {
   // compute the data size based on the shape
   const std::uintmax_t size = comp_size(header.shape);
-  const auto bytes = detail::checked_payload_bytes<Scalar, error>(size);
+  const auto bytes = detail::checked_payload_bytes<Scalar, std::length_error>(size);
   // Reject truncated files before allocating space for the claimed payload.
   if (remaining_bytes >= 0 && bytes > remaining_bytes) throw std::ios_base::failure("incomplete .npy payload");
 
@@ -698,7 +698,7 @@ inline npy_data<Scalar> read_npy_payload(std::istream &in, const header_t &heade
   data.shape = header.shape;
   data.fortran_order = header.fortran_order;
 
-  if (size > data.data.max_size()) throw error("array element count exceeds vector::max_size()");
+  if (size > data.data.max_size()) throw std::length_error("array element count exceeds vector::max_size()");
   data.data.resize(static_cast<std::size_t>(size));
 
   detail::read_array_payload(in, header.dtype, data.data, bytes);
@@ -730,7 +730,7 @@ inline header_t read_npy_into(std::istream &in, std::vector<Scalar, Allocator> &
   if (count > dst.size()) {
     throw argument_error("destination vector too small");
   }
-  const auto bytes = detail::checked_payload_bytes<Scalar, error>(count);
+  const auto bytes = detail::checked_payload_bytes<Scalar, std::length_error>(count);
   detail::read_array_payload(in, header.dtype, dst, bytes);
   return header;
 }
