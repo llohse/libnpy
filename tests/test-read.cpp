@@ -255,6 +255,14 @@ TEST_CASE("Load _empty_ single precision data with wrong data type", "[read]") {
   REQUIRE_THROWS_AS(npy::read_npy<float>("data/empty_i8.npy"), npy::argument_error);
 }
 
+TEST_CASE("Report an unsupported file byte-order marker for a matching element type", "[read]") {
+  std::ostringstream out;
+  npy::write_header(out, {{'|', 'i', 4}, false, {0}});
+  std::istringstream in(out.str());
+  REQUIRE_THROWS_MATCHES(npy::read_npy<std::int32_t>(in), npy::format_error,
+                         Catch::Matchers::Message("unsupported byte-order marker in file dtype '|i4'"));
+}
+
 TEST_CASE("Read opposite-endian integers and floats", "[read]") {
   const std::string suffix = npy::detail::big_endian ? "_le.npy" : "_be.npy";
   const auto integers = "data/endian_i4" + suffix;
@@ -263,7 +271,10 @@ TEST_CASE("Read opposite-endian integers and floats", "[read]") {
   const std::vector<std::int16_t> expected_i2(expected.begin(), expected.end());
   REQUIRE(npy::read_npy<std::int16_t>("data/endian_i2" + suffix).data == expected_i2);
   REQUIRE(npy::read_npy<std::int32_t>(integers).data == expected);
-  REQUIRE_THROWS_WITH(npy::read_npy<float>(integers), "formatting error: typestrings not matching");
+  const npy::dtype_t file_dtype{npy::detail::big_endian ? '<' : '>', 'i', 4};
+  REQUIRE_THROWS_WITH(npy::read_npy<float>(integers),
+                      "file dtype '" + file_dtype.str() + "' is incompatible with requested dtype '" +
+                          npy::dtype_for(typeid(float)).str() + "'");
 
   std::ifstream floating_point("data/endian_f8" + suffix, std::ios::binary);
   REQUIRE(npy::read_npy<double>(floating_point).data == std::vector<double>{1.5, -2.25});
@@ -340,7 +351,7 @@ TEST_CASE("Read a zero-element array into an empty vector", "[read_into]") {
 TEST_CASE("A zero dimension makes the shape empty even after large dimensions", "[read]") {
   const auto limit = std::numeric_limits<npy::ndarray_len_t>::max();
   REQUIRE(npy::comp_size({limit, 2, 0}) == 0);
-  REQUIRE_THROWS_WITH(npy::comp_size({limit, 2}), "invalid file format: shape product overflow");
+  REQUIRE_THROWS_WITH(npy::comp_size({limit, 2}), "shape element count overflows size_t");
 }
 
 TEST_CASE("Shape dimensions and element counts can exceed 32 bits", "[read]") {
@@ -364,7 +375,7 @@ TEST_CASE("Reject an unsuitable vector before writing", "[read_into]") {
     REQUIRE_THROWS_AS(npy::read_npy_into("data/matrix_f4.npy", dst), npy::argument_error);
   }
   SECTION("A different dtype is rejected even when there is enough space") {
-    REQUIRE_THROWS_WITH(npy::read_npy_into("data/scalar_f8.npy", dst), "formatting error: typestrings not matching");
+    REQUIRE_THROWS_AS(npy::read_npy_into("data/scalar_f8.npy", dst), npy::argument_error);
   }
   REQUIRE(dst == std::vector<float>(5, -1));
 }
@@ -424,7 +435,7 @@ TEST_CASE("Reject incomplete NPY headers", "[read]") {
     REQUIRE_THROWS_AS(npy::read_header(partial_length), std::ios_base::failure);
 
     std::istringstream empty_header(prefix.str() + length);
-    REQUIRE_THROWS_WITH(npy::read_header(empty_header), "invalid empty npy header");
+    REQUIRE_THROWS_WITH(npy::read_header(empty_header), "empty .npy header");
 
     length.front() = 2;
     std::istringstream partial_header(prefix.str() + length + "{");
