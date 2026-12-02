@@ -257,7 +257,7 @@ TEST_CASE("Load _empty_ single precision data with wrong data type", "[read]") {
 }
 
 TEST_CASE("Read opposite-endian integers and floats", "[read]") {
-  const std::string suffix = npy::big_endian ? "_le.npy" : "_be.npy";
+  const std::string suffix = npy::detail::big_endian ? "_le.npy" : "_be.npy";
   const auto integers = "data/endian_i4" + suffix;
   std::vector<std::int32_t> expected;
   for (std::int32_t value = -256; value <= 256; ++value) expected.push_back(value);
@@ -271,7 +271,7 @@ TEST_CASE("Read opposite-endian integers and floats", "[read]") {
 }
 
 TEST_CASE("Read opposite-endian complex data into an existing vector", "[read_into]") {
-  const std::string filename = npy::big_endian ? "data/endian_c8_le.npy" : "data/endian_c8_be.npy";
+  const std::string filename = npy::detail::big_endian ? "data/endian_c8_le.npy" : "data/endian_c8_be.npy";
   std::vector<std::complex<float>> dst(3, {8, 9});
   npy::header_t header{};
   SECTION("Filename") { header = npy::read_npy_into(filename, dst); }
@@ -280,7 +280,7 @@ TEST_CASE("Read opposite-endian complex data into an existing vector", "[read_in
     header = npy::read_npy_into(in, dst);
   }
 
-  REQUIRE(header.dtype.byteorder == (npy::big_endian ? '<' : '>'));
+  REQUIRE(header.dtype.byteorder == (npy::detail::big_endian ? '<' : '>'));
   REQUIRE(header.shape == npy::shape_t{2});
   REQUIRE(dst == std::vector<std::complex<float>>{{1.5f, -2.25f}, {-3.5f, 4.25f}, {8, 9}});
 }
@@ -289,7 +289,7 @@ TEMPLATE_TEST_CASE("Read opposite-endian extended precision", "[read][read_into]
                    std::complex<long double>) {
   const std::vector<TestType> expected{TestType{1.0L + std::numeric_limits<long double>::epsilon()}, TestType{-2.25L}};
   auto dtype = npy::dtype_for(typeid(TestType));
-  dtype.byteorder = npy::big_endian ? '<' : '>';
+  dtype.byteorder = npy::detail::big_endian ? '<' : '>';
   std::ostringstream out;
   npy::write_header(out, {dtype, false, {2}});
   std::array<char, 2 * sizeof(TestType)> payload;
@@ -386,7 +386,7 @@ TEST_CASE("Report a truncated array payload", "[read][read_into]") {
 
 TEST_CASE("Load a NumPy v2.0 array", "[read]") {
   std::ifstream in("data/matrix_f4_v2.npy", std::ios::binary);
-  REQUIRE(npy::read_magic(in) == npy::version_t{2, 0});
+  REQUIRE(npy::detail::read_magic(in) == npy::detail::version_t{2, 0});
   in.seekg(0);
 
   const auto array = npy::read_npy<float>(in);
@@ -399,7 +399,7 @@ TEST_CASE("Reject incomplete NPY headers", "[read]") {
   for (const char major : {char{1}, char{2}}) {
     CAPTURE(major);
     std::ostringstream prefix;
-    npy::write_magic(prefix, {major, 0});
+    npy::detail::write_magic(prefix, {major, 0});
     const std::size_t width = major == 1 ? 2 : 4;
     std::string length(width, '\0');
 
