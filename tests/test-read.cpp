@@ -19,7 +19,7 @@
 const npy::dtype_t &float_dtype_from_other_translation_unit();
 
 TEST_CASE("Dtype lookups share the same entry across translation units", "[dtype]") {
-  REQUIRE(&float_dtype_from_other_translation_unit() == &npy::dtype_map.at(typeid(float)));
+  REQUIRE(&float_dtype_from_other_translation_unit() == &npy::dtype_for(typeid(float)));
 }
 
 const npy::shape_t expect_shape{2, 3};
@@ -294,7 +294,7 @@ TEST_CASE("Read opposite-endian complex data into an existing vector", "[read_in
 TEMPLATE_TEST_CASE("Read opposite-endian extended precision", "[read][read_into]", long double,
                    std::complex<long double>) {
   const std::vector<TestType> expected{TestType{1.0L + std::numeric_limits<long double>::epsilon()}, TestType{-2.25L}};
-  auto dtype = npy::dtype_map.at(typeid(TestType));
+  auto dtype = npy::dtype_for(typeid(TestType));
   dtype.byteorder = npy::big_endian ? '<' : '>';
   std::ostringstream out;
   npy::write_header(out, {dtype, false, {2}});
@@ -321,7 +321,7 @@ TEST_CASE("Read a file into an oversized vector", "[read_into]") {
 
   REQUIRE(header.shape == expect_shape_t);
   REQUIRE(header.fortran_order);
-  REQUIRE(header.dtype.tie() == npy::dtype_map.at(typeid(float)).tie());
+  REQUIRE(header.dtype.tie() == npy::dtype_for(typeid(float)).tie());
   REQUIRE(dst.data() == storage);
   REQUIRE(dst == std::vector<float>{1, 2, 3, 4, 5, 6, -1, -1});
 }

@@ -127,8 +127,9 @@ inline version_t read_magic(std::istream &istream) {
   return version;
 }
 
-namespace detail {
-inline const std::unordered_map<std::type_index, dtype_t> &dtype_table() {
+/// @brief Return the `.npy` dtype for a supported C++ type.
+/// @throws std::out_of_range If the type has no supported dtype.
+inline const dtype_t &dtype_for(std::type_index type) {
   static const std::unordered_map<std::type_index, dtype_t> table = {
       {std::type_index(typeid(float)), {host_endian_char, 'f', sizeof(float)}},
       {std::type_index(typeid(double)), {host_endian_char, 'f', sizeof(double)}},
@@ -148,12 +149,8 @@ inline const std::unordered_map<std::type_index, dtype_t> &dtype_table() {
       {std::type_index(typeid(std::complex<double>)), {host_endian_char, 'c', sizeof(std::complex<double>)}},
       {std::type_index(typeid(std::complex<long double>)), {host_endian_char, 'c', sizeof(std::complex<long double>)}}};
 
-  return table;
+  return table.at(type);
 }
-}  // namespace detail
-
-// Keep the existing lookup interface for callers.
-static const auto &dtype_map = detail::dtype_table();
 
 // helpers
 inline bool is_digits(const std::string &str) {
@@ -544,7 +541,7 @@ struct npy_data_ptr {
 
 template <typename Scalar>
 inline void validate_read_dtype(const dtype_t &file_dtype) {
-  const auto &dtype = detail::dtype_table().at(std::type_index(typeid(Scalar)));
+  const auto &dtype = npy::dtype_for(typeid(Scalar));
   // Matching a long double dtype also assumes the file and host use the same floating-point encoding.
   if (file_dtype.tie() == dtype.tie()) return;
 
@@ -770,7 +767,7 @@ inline void write_array(const std::string &filename, const header_t &header, con
 /// Check the stream state or enable stream exceptions. The caller handles flushing and closing.
 template <typename Scalar>
 inline void write_npy(std::ostream &out, const npy_data<Scalar> &data) {
-  const auto &dtype = detail::dtype_table().at(std::type_index(typeid(Scalar)));
+  const auto &dtype = npy::dtype_for(typeid(Scalar));
   const auto count = comp_size(data.shape);
   npy::validate_write_source(data, count);
   const auto bytes = npy::checked_payload_bytes<Scalar>(count);
@@ -784,7 +781,7 @@ inline void write_npy(const std::string &filename, const npy_data<Scalar> &data)
   const auto count = comp_size(data.shape);
   npy::validate_write_source(data, count);
   const auto bytes = npy::checked_payload_bytes<Scalar>(count);
-  const auto &dtype = detail::dtype_table().at(std::type_index(typeid(Scalar)));
+  const auto &dtype = npy::dtype_for(typeid(Scalar));
   npy::write_array(filename, {dtype, data.fortran_order, data.shape}, data, bytes);
 }
 
@@ -793,7 +790,7 @@ inline void write_npy(const std::string &filename, const npy_data<Scalar> &data)
 /// Check the stream state or enable stream exceptions. The caller handles flushing and closing.
 template <typename Scalar>
 inline void write_npy(std::ostream &out, const npy_data_ptr<Scalar> &data_ptr) {
-  const auto &dtype = detail::dtype_table().at(std::type_index(typeid(Scalar)));
+  const auto &dtype = npy::dtype_for(typeid(Scalar));
   const auto count = comp_size(data_ptr.shape);
   npy::validate_write_source(data_ptr, count);
   const auto bytes = npy::checked_payload_bytes<Scalar>(count);
@@ -807,7 +804,7 @@ inline void write_npy(const std::string &filename, const npy_data_ptr<Scalar> &d
   const auto count = comp_size(data_ptr.shape);
   npy::validate_write_source(data_ptr, count);
   const auto bytes = npy::checked_payload_bytes<Scalar>(count);
-  const auto &dtype = detail::dtype_table().at(std::type_index(typeid(Scalar)));
+  const auto &dtype = npy::dtype_for(typeid(Scalar));
   npy::write_array(filename, {dtype, data_ptr.fortran_order, data_ptr.shape}, data_ptr, bytes);
 }
 
