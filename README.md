@@ -50,6 +50,9 @@ The `LoadArrayFromNumpy` and `SaveArrayAsNumpy` overloads have been removed.
   `LoadArrayFromNumpy` appended to the destination vector. To preserve that behavior, use `data.insert(data.end(), array.data.begin(), array.data.end())`.
 - Replace `SaveArrayAsNumpy(...)` with `npy::write_npy(path, array)`. Use `npy::npy_data<T>` for owned data or `npy::npy_data_ptr<T>` to write directly from an existing buffer. Set `shape` and `fortran_order` to match the buffer layout.
 
+Use `npy::shape_t` for shapes and `npy::ndarray_len_t` for dimensions and `comp_size` results. Dimensions and element counts use `std::size_t`, which is unsigned and 64 bits on both 64-bit Windows and Linux.
+When reading or writing an array, libnpy checks that the dimensions and byte layout fit within NumPy's signed size limit.
+
 ### Reading data
 
 Use `read_npy<T>` to allocate a vector sized to the array in the file. The result owns the values in `data` and records the array's `shape` and `fortran_order`.
