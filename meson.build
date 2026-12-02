@@ -1,6 +1,6 @@
 project('libnpy',
     'cpp',
-    version : '1.2.0',
+    version : '2.0.0dev1',
     license : 'MIT',
     default_options : ['cpp_std=c++14', 'warning_level=3']
 )
