@@ -3,7 +3,7 @@ catch2_dep = dependency('catch2', version : '<3')
 
 subdir('data')
 
-read_exe = executable('test-read', 'test-read.cpp', 'dtype-lookup.cpp',
+read_exe = executable('test-read', 'test-read.cpp',
                       dependencies : [libnpy_dep, catch2_dep])
 write_exe = executable('test-write', 'test-write.cpp',
                        dependencies : [libnpy_dep, catch2_dep])
