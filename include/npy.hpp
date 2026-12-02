@@ -689,7 +689,7 @@ inline npy_data<Scalar> read_npy_payload(std::istream &in, const header_t &heade
   data.shape = header.shape;
   data.fortran_order = header.fortran_order;
 
-  if (size > data.data.max_size()) throw format_error("array too large for destination vector");
+  if (size > data.data.max_size()) throw error("array element count exceeds vector::max_size()");
   data.data.resize(static_cast<std::size_t>(size));
 
   detail::read_array_payload(in, header.dtype, data.data, bytes);

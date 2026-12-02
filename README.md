@@ -142,7 +142,8 @@ See `tests/` for further examples.
 - `std::ios_base::failure` reports I/O failures detected by libnpy. Exceptions from caller-owned streams propagate unchanged.
 
 Both validation exceptions derive from `npy::error`, which derives from `std::runtime_error`.
-Update `std::out_of_range` handlers to catch `npy::argument_error` for unsupported types passed to `dtype_for` and out-of-range write shapes, or `npy::format_error` for out-of-range header values. The reported failure for arrays too large for the read vector also changes from `std::length_error` to `npy::format_error`.
+If the file's element count exceeds the read vector's `max_size()`, libnpy throws `npy::error`.
+Update `std::out_of_range` handlers to catch `npy::argument_error` for unsupported types passed to `dtype_for` and out-of-range write shapes, or `npy::format_error` for out-of-range header values.
 
 ## Tests
 The optional tests require Meson 0.55 or later, Python 3 with NumPy, and Catch2 v2. Meson can fetch Catch2 if needed. Run these commands from the repository root.
