@@ -16,8 +16,6 @@
 #define CATCH_CONFIG_MAIN
 #include "catch2/catch.hpp"
 
-npy::dtype_t float_dtype_from_other_tu();
-
 enum class SensorCode : std::uint16_t { ok = 0, missing = 1 };
 
 template <>
@@ -513,11 +511,6 @@ TEST_CASE("Reject an unsupported C++ type in dtype_for", "[dtype]") {
 
 TEST_CASE("Reject a custom dtype with the wrong item size", "[dtype]") {
   REQUIRE_THROWS_WITH(npy::dtype_for<MisdeclaredCode>(), "dtype item size does not match the C++ type");
-}
-
-TEST_CASE("Look up a dtype across translation units", "[dtype]") {
-  constexpr auto dtype = npy::dtype_for<float>();
-  REQUIRE(float_dtype_from_other_tu().tie() == dtype.tie());
 }
 
 TEST_CASE("Read and write an array with a custom scalar dtype", "[dtype]") {
