@@ -153,53 +153,79 @@ struct dtype_traits {
   static dtype_t descriptor() { throw argument_error("unsupported C++ type for npy dtype"); }
 };
 
-namespace detail {
-
-template <typename T, char Kind, char ByteOrder = host_endian_char>
-struct builtin_dtype {
-  static constexpr dtype_t descriptor() { return {ByteOrder, Kind, sizeof(T)}; }
+template <>
+struct dtype_traits<float> {
+  static constexpr dtype_t descriptor() { return {host_endian_char, 'f', sizeof(float)}; }
+};
+template <>
+struct dtype_traits<double> {
+  static constexpr dtype_t descriptor() { return {host_endian_char, 'f', sizeof(double)}; }
+};
+template <>
+struct dtype_traits<long double> {
+  static constexpr dtype_t descriptor() { return {host_endian_char, 'f', sizeof(long double)}; }
 };
 
-}  // namespace detail
+template <>
+struct dtype_traits<char> {
+  static constexpr dtype_t descriptor() {
+    return {no_endian_char, std::numeric_limits<char>::is_signed ? 'i' : 'u', sizeof(char)};
+  }
+};
+template <>
+struct dtype_traits<signed char> {
+  static constexpr dtype_t descriptor() { return {no_endian_char, 'i', sizeof(signed char)}; }
+};
+template <>
+struct dtype_traits<unsigned char> {
+  static constexpr dtype_t descriptor() { return {no_endian_char, 'u', sizeof(unsigned char)}; }
+};
 
 template <>
-struct dtype_traits<float> : detail::builtin_dtype<float, 'f'> {};
+struct dtype_traits<short> {
+  static constexpr dtype_t descriptor() { return {host_endian_char, 'i', sizeof(short)}; }
+};
 template <>
-struct dtype_traits<double> : detail::builtin_dtype<double, 'f'> {};
+struct dtype_traits<unsigned short> {
+  static constexpr dtype_t descriptor() { return {host_endian_char, 'u', sizeof(unsigned short)}; }
+};
 template <>
-struct dtype_traits<long double> : detail::builtin_dtype<long double, 'f'> {};
+struct dtype_traits<int> {
+  static constexpr dtype_t descriptor() { return {host_endian_char, 'i', sizeof(int)}; }
+};
+template <>
+struct dtype_traits<unsigned int> {
+  static constexpr dtype_t descriptor() { return {host_endian_char, 'u', sizeof(unsigned int)}; }
+};
+template <>
+struct dtype_traits<long> {
+  static constexpr dtype_t descriptor() { return {host_endian_char, 'i', sizeof(long)}; }
+};
+template <>
+struct dtype_traits<unsigned long> {
+  static constexpr dtype_t descriptor() { return {host_endian_char, 'u', sizeof(unsigned long)}; }
+};
+template <>
+struct dtype_traits<long long> {
+  static constexpr dtype_t descriptor() { return {host_endian_char, 'i', sizeof(long long)}; }
+};
+template <>
+struct dtype_traits<unsigned long long> {
+  static constexpr dtype_t descriptor() { return {host_endian_char, 'u', sizeof(unsigned long long)}; }
+};
 
 template <>
-struct dtype_traits<char>
-    : detail::builtin_dtype<char, std::numeric_limits<char>::is_signed ? 'i' : 'u', no_endian_char> {};
+struct dtype_traits<std::complex<float>> {
+  static constexpr dtype_t descriptor() { return {host_endian_char, 'c', sizeof(std::complex<float>)}; }
+};
 template <>
-struct dtype_traits<signed char> : detail::builtin_dtype<signed char, 'i', no_endian_char> {};
+struct dtype_traits<std::complex<double>> {
+  static constexpr dtype_t descriptor() { return {host_endian_char, 'c', sizeof(std::complex<double>)}; }
+};
 template <>
-struct dtype_traits<unsigned char> : detail::builtin_dtype<unsigned char, 'u', no_endian_char> {};
-
-template <>
-struct dtype_traits<short> : detail::builtin_dtype<short, 'i'> {};
-template <>
-struct dtype_traits<unsigned short> : detail::builtin_dtype<unsigned short, 'u'> {};
-template <>
-struct dtype_traits<int> : detail::builtin_dtype<int, 'i'> {};
-template <>
-struct dtype_traits<unsigned int> : detail::builtin_dtype<unsigned int, 'u'> {};
-template <>
-struct dtype_traits<long> : detail::builtin_dtype<long, 'i'> {};
-template <>
-struct dtype_traits<unsigned long> : detail::builtin_dtype<unsigned long, 'u'> {};
-template <>
-struct dtype_traits<long long> : detail::builtin_dtype<long long, 'i'> {};
-template <>
-struct dtype_traits<unsigned long long> : detail::builtin_dtype<unsigned long long, 'u'> {};
-
-template <>
-struct dtype_traits<std::complex<float>> : detail::builtin_dtype<std::complex<float>, 'c'> {};
-template <>
-struct dtype_traits<std::complex<double>> : detail::builtin_dtype<std::complex<double>, 'c'> {};
-template <>
-struct dtype_traits<std::complex<long double>> : detail::builtin_dtype<std::complex<long double>, 'c'> {};
+struct dtype_traits<std::complex<long double>> {
+  static constexpr dtype_t descriptor() { return {host_endian_char, 'c', sizeof(std::complex<long double>)}; }
+};
 
 /// @brief Return the native `.npy` dtype for a C++ scalar type.
 /// @throws argument_error If the type or its descriptor is unsupported.
