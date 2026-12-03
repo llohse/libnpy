@@ -117,7 +117,7 @@ Files containing `long double` or `std::complex<long double>` require the same f
 
 Specialize `npy::dtype_traits<T>` in a shared header and include it before using `T` with libnpy. The specialization's `descriptor()` returns the NumPy dtype for `T`.
 
-Custom types must be trivially copyable and have the same object representation as the corresponding NumPy integer or real floating-point type. Use `npy::host_endian_char` for multibyte values and `npy::no_endian_char` for single-byte values.
+Custom types must be trivially copyable and have the same object representation as the corresponding NumPy integer or real floating-point type. Unary `&` must return the scalar's actual address. Use `npy::host_endian_char` for multibyte values and `npy::no_endian_char` for single-byte values.
 
 This specialization maps `half_float::half` to NumPy `float16`. [Half library](https://half.sourceforge.net/)
 

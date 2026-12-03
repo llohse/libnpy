@@ -35,7 +35,6 @@
 #include <iterator>
 #include <limits>
 #include <locale>
-#include <memory>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -148,6 +147,7 @@ inline version_t read_magic(std::istream &istream) {
 
 /// @brief Specialize for a custom scalar whose object representation matches a NumPy dtype.
 /// @note Provide a static descriptor() function returning a native-byte-order dtype_t.
+/// @note Unary `&` must return the actual address of a custom scalar.
 template <typename T>
 struct dtype_traits {
   static dtype_t descriptor() { throw argument_error("unsupported C++ type for npy dtype"); }
@@ -685,20 +685,19 @@ inline void copy_swapped_value(std::array<char, N> &buffer, std::size_t offset, 
   using word_type = typename std::conditional<
       sizeof(Scalar) == 2, std::uint16_t,
       typename std::conditional<sizeof(Scalar) == 4, std::uint32_t, std::uint_least64_t>::type>::type;
-  // std::addressof gets value's address even if Scalar overloads operator&. The void* cast
-  // avoids GCC's -Wclass-memaccess warning when copying into trivially copyable classes.
+  // The void* cast avoids GCC's -Wclass-memaccess warning for byte copies into trivially copyable classes.
   if (sizeof(word_type) == sizeof(Scalar) && sizeof(word_type) <= 8) {
     // Copy through an unsigned word to preserve the scalar's bits and allow native byte-swap instructions.
     word_type word;
     std::memcpy(&word, buffer.data() + offset, sizeof(word));
     word = detail::swap_byte_order(word);
-    std::memcpy(static_cast<void *>(std::addressof(value)), &word, sizeof(word));
+    std::memcpy(static_cast<void *>(&value), &word, sizeof(word));
     return;
   }
 
   // Like NumPy, reverse the full component, including any padding in 12- or 16-byte long double values.
   std::reverse(buffer.begin() + offset, buffer.begin() + offset + sizeof(Scalar));
-  std::memcpy(static_cast<void *>(std::addressof(value)), buffer.data() + offset, sizeof(Scalar));
+  std::memcpy(static_cast<void *>(&value), buffer.data() + offset, sizeof(Scalar));
 }
 
 template <typename Scalar, std::size_t N>
