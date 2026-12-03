@@ -685,6 +685,8 @@ inline void copy_swapped_value(std::array<char, N> &buffer, std::size_t offset, 
   using word_type = typename std::conditional<
       sizeof(Scalar) == 2, std::uint16_t,
       typename std::conditional<sizeof(Scalar) == 4, std::uint32_t, std::uint_least64_t>::type>::type;
+  // std::addressof gets value's address even if Scalar overloads operator&. The void* cast
+  // avoids GCC's -Wclass-memaccess warning when copying into trivially copyable classes.
   if (sizeof(word_type) == sizeof(Scalar) && sizeof(word_type) <= 8) {
     // Copy through an unsigned word to preserve the scalar's bits and allow native byte-swap instructions.
     word_type word;
