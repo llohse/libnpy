@@ -21,6 +21,24 @@ It also allows *reading* .npy files, although only a very limited subset of data
 
 Files containing `long double` or `std::complex<long double>` require the same floating-point representation on the writing and reading platforms. Two platforms can store these types in the same number of bytes and still represent values differently.
 
+### Custom scalar types
+
+Specialize `npy::dtype_traits<T>` in a shared header and include it before using `T` with libnpy. The specialization's `descriptor()` returns the NumPy dtype for `T`. Custom types must be trivially copyable and have the same object representation as the corresponding NumPy integer or real floating-point type. Use `npy::host_endian_char` for multibyte values and `npy::no_endian_char` for single-byte values.
+
+For example, applications using [half](https://half.sourceforge.net/) can map `half_float::half` to NumPy `float16`:
+
+```cpp
+#include <half.hpp>
+#include <npy.hpp>
+
+template <>
+struct npy::dtype_traits<half_float::half> {
+  static constexpr npy::dtype_t descriptor() { return {npy::host_endian_char, 'f', 2}; }
+};
+```
+
+`npy::dtype_for<half_float::half>()` checks the declared width against `sizeof(half_float::half)`. Use `npy::read_npy<half_float::half>(path)` to read values and `npy::write_npy(path, array)` to write a `npy::npy_data<half_float::half>`.
+
 ## Usage
 libnpy is a single-header library for C++14 or later. Use `#include <npy.hpp>` with any of these options.
 

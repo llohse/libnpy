@@ -35,13 +35,12 @@
 #include <iterator>
 #include <limits>
 #include <locale>
+#include <memory>
 #include <sstream>
 #include <stdexcept>
 #include <string>
 #include <tuple>
 #include <type_traits>
-#include <typeindex>
-#include <typeinfo>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -147,31 +146,82 @@ inline version_t read_magic(std::istream &istream) {
 
 }  // namespace detail
 
-/// @brief Return the `.npy` dtype for a supported C++ type.
-/// @throws argument_error If the type has no supported dtype.
-inline const dtype_t &dtype_for(std::type_index type) {
-  static const std::unordered_map<std::type_index, dtype_t> table = {
-      {std::type_index(typeid(float)), {host_endian_char, 'f', sizeof(float)}},
-      {std::type_index(typeid(double)), {host_endian_char, 'f', sizeof(double)}},
-      {std::type_index(typeid(long double)), {host_endian_char, 'f', sizeof(long double)}},
-      {std::type_index(typeid(char)), {no_endian_char, std::numeric_limits<char>::is_signed ? 'i' : 'u', sizeof(char)}},
-      {std::type_index(typeid(signed char)), {no_endian_char, 'i', sizeof(signed char)}},
-      {std::type_index(typeid(short)), {host_endian_char, 'i', sizeof(short)}},
-      {std::type_index(typeid(int)), {host_endian_char, 'i', sizeof(int)}},
-      {std::type_index(typeid(long)), {host_endian_char, 'i', sizeof(long)}},
-      {std::type_index(typeid(long long)), {host_endian_char, 'i', sizeof(long long)}},
-      {std::type_index(typeid(unsigned char)), {no_endian_char, 'u', sizeof(unsigned char)}},
-      {std::type_index(typeid(unsigned short)), {host_endian_char, 'u', sizeof(unsigned short)}},
-      {std::type_index(typeid(unsigned int)), {host_endian_char, 'u', sizeof(unsigned int)}},
-      {std::type_index(typeid(unsigned long)), {host_endian_char, 'u', sizeof(unsigned long)}},
-      {std::type_index(typeid(unsigned long long)), {host_endian_char, 'u', sizeof(unsigned long long)}},
-      {std::type_index(typeid(std::complex<float>)), {host_endian_char, 'c', sizeof(std::complex<float>)}},
-      {std::type_index(typeid(std::complex<double>)), {host_endian_char, 'c', sizeof(std::complex<double>)}},
-      {std::type_index(typeid(std::complex<long double>)), {host_endian_char, 'c', sizeof(std::complex<long double>)}}};
+/// @brief Specialize for a custom scalar whose object representation matches a NumPy dtype.
+/// @note Provide a static descriptor() function returning a native-byte-order dtype_t.
+template <typename T>
+struct dtype_traits {
+  static dtype_t descriptor() { throw argument_error("unsupported C++ type for npy dtype"); }
+};
 
-  const auto entry = table.find(type);
-  if (entry == table.end()) throw argument_error("unsupported C++ type for npy dtype");
-  return entry->second;
+namespace detail {
+
+template <typename T, char Kind, char ByteOrder = host_endian_char>
+struct builtin_dtype {
+  static constexpr dtype_t descriptor() { return {ByteOrder, Kind, sizeof(T)}; }
+};
+
+}  // namespace detail
+
+template <>
+struct dtype_traits<float> : detail::builtin_dtype<float, 'f'> {};
+template <>
+struct dtype_traits<double> : detail::builtin_dtype<double, 'f'> {};
+template <>
+struct dtype_traits<long double> : detail::builtin_dtype<long double, 'f'> {};
+
+template <>
+struct dtype_traits<char>
+    : detail::builtin_dtype<char, std::numeric_limits<char>::is_signed ? 'i' : 'u', no_endian_char> {};
+template <>
+struct dtype_traits<signed char> : detail::builtin_dtype<signed char, 'i', no_endian_char> {};
+template <>
+struct dtype_traits<unsigned char> : detail::builtin_dtype<unsigned char, 'u', no_endian_char> {};
+
+template <>
+struct dtype_traits<short> : detail::builtin_dtype<short, 'i'> {};
+template <>
+struct dtype_traits<unsigned short> : detail::builtin_dtype<unsigned short, 'u'> {};
+template <>
+struct dtype_traits<int> : detail::builtin_dtype<int, 'i'> {};
+template <>
+struct dtype_traits<unsigned int> : detail::builtin_dtype<unsigned int, 'u'> {};
+template <>
+struct dtype_traits<long> : detail::builtin_dtype<long, 'i'> {};
+template <>
+struct dtype_traits<unsigned long> : detail::builtin_dtype<unsigned long, 'u'> {};
+template <>
+struct dtype_traits<long long> : detail::builtin_dtype<long long, 'i'> {};
+template <>
+struct dtype_traits<unsigned long long> : detail::builtin_dtype<unsigned long long, 'u'> {};
+
+template <>
+struct dtype_traits<std::complex<float>> : detail::builtin_dtype<std::complex<float>, 'c'> {};
+template <>
+struct dtype_traits<std::complex<double>> : detail::builtin_dtype<std::complex<double>, 'c'> {};
+template <>
+struct dtype_traits<std::complex<long double>> : detail::builtin_dtype<std::complex<long double>, 'c'> {};
+
+/// @brief Return the native `.npy` dtype for a C++ scalar type.
+/// @throws argument_error If the type or its descriptor is unsupported.
+template <typename T>
+constexpr dtype_t dtype_for() {
+  using Scalar = std::remove_cv_t<T>;
+  const auto dtype = dtype_traits<Scalar>::descriptor();
+  if (dtype.itemsize != sizeof(Scalar)) throw argument_error("dtype item size does not match the C++ type");
+  if (dtype.byteorder != host_endian_char && (dtype.byteorder != no_endian_char || dtype.itemsize != 1)) {
+    throw argument_error("dtype must use native byte order");
+  }
+  if (dtype.kind == 'c') {
+    if (!std::is_same<Scalar, std::complex<float>>::value && !std::is_same<Scalar, std::complex<double>>::value &&
+        !std::is_same<Scalar, std::complex<long double>>::value) {
+      throw argument_error("complex dtype requires a supported std::complex type");
+    }
+  } else {
+    if (dtype.kind != 'f' && dtype.kind != 'i' && dtype.kind != 'u') throw argument_error("unsupported dtype kind");
+    if (!std::is_trivially_copyable<Scalar>::value)
+      throw argument_error("dtype requires a trivially copyable C++ type");
+  }
+  return dtype;
 }
 
 namespace detail {
@@ -592,7 +642,7 @@ namespace detail {
 
 template <typename Scalar>
 inline void validate_read_dtype(const dtype_t &file_dtype) {
-  const auto &dtype = npy::dtype_for(typeid(Scalar));
+  const auto dtype = npy::dtype_for<Scalar>();
   // Matching a long double dtype also assumes the file and host use the same floating-point encoding.
   if (file_dtype.tie() == dtype.tie()) return;
 
@@ -640,13 +690,13 @@ inline void copy_swapped_value(std::array<char, N> &buffer, std::size_t offset, 
     word_type word;
     std::memcpy(&word, buffer.data() + offset, sizeof(word));
     word = detail::swap_byte_order(word);
-    std::memcpy(&value, &word, sizeof(word));
+    std::memcpy(static_cast<void *>(std::addressof(value)), &word, sizeof(word));
     return;
   }
 
   // Like NumPy, reverse the full component, including any padding in 12- or 16-byte long double values.
   std::reverse(buffer.begin() + offset, buffer.begin() + offset + sizeof(Scalar));
-  std::memcpy(&value, buffer.data() + offset, sizeof(Scalar));
+  std::memcpy(static_cast<void *>(std::addressof(value)), buffer.data() + offset, sizeof(Scalar));
 }
 
 template <typename Scalar, std::size_t N>
@@ -831,7 +881,7 @@ inline void write_array(const std::string &filename, const header_t &header, con
 /// Check the stream state or enable stream exceptions. The caller handles flushing and closing.
 template <typename Scalar>
 inline void write_npy(std::ostream &out, const npy_data<Scalar> &data) {
-  const auto &dtype = npy::dtype_for(typeid(Scalar));
+  const auto dtype = npy::dtype_for<Scalar>();
   const auto count = comp_size(data.shape);
   detail::validate_write_source(data, count);
   const auto bytes = detail::checked_payload_bytes<Scalar>(count);
@@ -845,7 +895,7 @@ inline void write_npy(const std::string &filename, const npy_data<Scalar> &data)
   const auto count = comp_size(data.shape);
   detail::validate_write_source(data, count);
   const auto bytes = detail::checked_payload_bytes<Scalar>(count);
-  const auto &dtype = npy::dtype_for(typeid(Scalar));
+  const auto dtype = npy::dtype_for<Scalar>();
   detail::write_array(filename, {dtype, data.fortran_order, data.shape}, data, bytes);
 }
 
@@ -854,7 +904,7 @@ inline void write_npy(const std::string &filename, const npy_data<Scalar> &data)
 /// Check the stream state or enable stream exceptions. The caller handles flushing and closing.
 template <typename Scalar>
 inline void write_npy(std::ostream &out, const npy_data_ptr<Scalar> &data_ptr) {
-  const auto &dtype = npy::dtype_for(typeid(Scalar));
+  const auto dtype = npy::dtype_for<Scalar>();
   const auto count = comp_size(data_ptr.shape);
   detail::validate_write_source(data_ptr, count);
   const auto bytes = detail::checked_payload_bytes<Scalar>(count);
@@ -868,7 +918,7 @@ inline void write_npy(const std::string &filename, const npy_data_ptr<Scalar> &d
   const auto count = comp_size(data_ptr.shape);
   detail::validate_write_source(data_ptr, count);
   const auto bytes = detail::checked_payload_bytes<Scalar>(count);
-  const auto &dtype = npy::dtype_for(typeid(Scalar));
+  const auto dtype = npy::dtype_for<Scalar>();
   detail::write_array(filename, {dtype, data_ptr.fortran_order, data_ptr.shape}, data_ptr, bytes);
 }
 

@@ -16,6 +16,22 @@
 #define CATCH_CONFIG_MAIN
 #include "catch2/catch.hpp"
 
+npy::dtype_t float_dtype_from_other_tu();
+
+enum class SensorCode : std::uint16_t { ok = 0, missing = 1 };
+
+template <>
+struct npy::dtype_traits<SensorCode> {
+  static constexpr npy::dtype_t descriptor() { return {npy::host_endian_char, 'u', 2}; }
+};
+
+enum class MisdeclaredCode : std::uint16_t {};
+
+template <>
+struct npy::dtype_traits<MisdeclaredCode> {
+  static constexpr npy::dtype_t descriptor() { return {npy::host_endian_char, 'u', 4}; }
+};
+
 const npy::shape_t expect_shape{2, 3};
 const npy::shape_t expect_shape_t{3, 2};
 const std::vector<int> expect_data_int{1, 2, 3, 4, 5, 6};
@@ -274,7 +290,7 @@ TEST_CASE("Read opposite-endian integers and floats", "[read]") {
   const npy::dtype_t file_dtype{npy::detail::big_endian ? '<' : '>', 'i', 4};
   REQUIRE_THROWS_WITH(npy::read_npy<float>(integers), "file dtype '" + file_dtype.str() +
                                                           "' is incompatible with requested dtype '" +
-                                                          npy::dtype_for(typeid(float)).str() + "'");
+                                                          npy::dtype_for<float>().str() + "'");
 
   std::ifstream floating_point("data/endian_f8" + suffix, std::ios::binary);
   REQUIRE(npy::read_npy<double>(floating_point).data == std::vector<double>{1.5, -2.25});
@@ -298,7 +314,7 @@ TEST_CASE("Read opposite-endian complex data into an existing vector", "[read_in
 TEMPLATE_TEST_CASE("Read opposite-endian extended precision", "[read][read_into]", long double,
                    std::complex<long double>) {
   const std::vector<TestType> expected{TestType{1.0L + std::numeric_limits<long double>::epsilon()}, TestType{-2.25L}};
-  auto dtype = npy::dtype_for(typeid(TestType));
+  auto dtype = npy::dtype_for<TestType>();
   dtype.byteorder = npy::detail::big_endian ? '<' : '>';
   std::ostringstream out;
   npy::write_header(out, {dtype, false, {2}});
@@ -325,7 +341,7 @@ TEST_CASE("Read a file into an oversized vector", "[read_into]") {
 
   REQUIRE(header.shape == expect_shape_t);
   REQUIRE(header.fortran_order);
-  REQUIRE(header.dtype.tie() == npy::dtype_for(typeid(float)).tie());
+  REQUIRE(header.dtype.tie() == npy::dtype_for<float>().tie());
   REQUIRE(dst.data() == storage);
   REQUIRE(dst == std::vector<float>{1, 2, 3, 4, 5, 6, -1, -1});
 }
@@ -492,7 +508,31 @@ TEST_CASE("Reject dtype item sizes that do not fit", "[read]") {
 }
 
 TEST_CASE("Reject an unsupported C++ type in dtype_for", "[dtype]") {
-  REQUIRE_THROWS_AS(npy::dtype_for(typeid(bool)), npy::argument_error);
+  REQUIRE_THROWS_AS(npy::dtype_for<bool>(), npy::argument_error);
+}
+
+TEST_CASE("Reject a custom dtype with the wrong item size", "[dtype]") {
+  REQUIRE_THROWS_WITH(npy::dtype_for<MisdeclaredCode>(), "dtype item size does not match the C++ type");
+}
+
+TEST_CASE("Look up a dtype across translation units", "[dtype]") {
+  constexpr auto dtype = npy::dtype_for<float>();
+  REQUIRE(float_dtype_from_other_tu().tie() == dtype.tie());
+}
+
+TEST_CASE("Read and write an array with a custom scalar dtype", "[dtype]") {
+  const npy::npy_data<SensorCode> source{{SensorCode::ok, SensorCode::missing}, {2}, false};
+  std::ostringstream out;
+  npy::write_npy(out, source);
+
+  std::istringstream input(out.str());
+  REQUIRE(npy::read_npy<SensorCode>(input).data == source.data);
+
+  std::istringstream input_into(out.str());
+  std::vector<SensorCode> dst(2);
+  const auto header = npy::read_npy_into(input_into, dst);
+  REQUIRE(header.dtype.tie() == npy::dtype_for<std::uint16_t>().tie());
+  REQUIRE(dst == source.data);
 }
 
 TEST_CASE("Dtype descriptors use ungrouped decimal digits", "[dtype]") {
